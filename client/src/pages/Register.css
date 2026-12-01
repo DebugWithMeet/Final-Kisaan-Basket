@@ -1,0 +1,292 @@
+/* ============================================================
+   AUTH PAGES (LOGIN, REGISTER, FORGOT PASSWORD)
+   ============================================================ */
+.container,
+.auth-container {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 32px 16px;
+  background:
+    radial-gradient(circle at 12% 18%, rgba(76, 175, 80, 0.14), transparent 42%),
+    radial-gradient(circle at 88% 82%, rgba(255, 193, 7, 0.16), transparent 40%),
+    linear-gradient(160deg, var(--kb-bg-cream) 0%, var(--kb-bg) 100%);
+}
+
+.card,
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--kb-surface);
+  border: 1px solid var(--kb-border);
+  border-radius: var(--radius-xl);
+  padding: 36px 32px;
+  box-shadow: var(--shadow-lg);
+  position: relative;
+  overflow: hidden;
+  animation: kbFadeUp 0.45s var(--ease-smooth) both;
+}
+
+.card::before,
+.auth-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  background: linear-gradient(90deg, var(--kb-primary-dark), var(--kb-primary-light), var(--kb-accent));
+}
+
+.kb-auth-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  margin: 0 auto 12px;
+  padding: 5px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--kb-primary-soft);
+  color: var(--kb-primary-dark);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+.card h2,
+.auth-card h2 {
+  text-align: center;
+  color: var(--kb-primary-dark);
+  font-size: 24px;
+  font-weight: 800;
+  margin: 0 0 6px;
+}
+
+.subtitle {
+  text-align: center;
+  color: var(--kb-text-muted);
+  font-size: 14px;
+  margin: 0 0 22px;
+}
+
+.auth-card h2 {
+  margin-bottom: 22px;
+}
+
+.role-buttons {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 18px;
+  background: var(--kb-surface-muted);
+  padding: 5px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--kb-border);
+}
+
+.role-buttons button {
+  flex: 1;
+  padding: 10px 14px;
+  border: none;
+  background: transparent;
+  color: var(--kb-text-secondary);
+  cursor: pointer;
+  border-radius: 9px;
+  font-weight: 600;
+  font-size: 14px;
+  transition: all var(--transition-fast);
+}
+
+.role-buttons button:hover {
+  color: var(--kb-primary-dark);
+  background: rgba(76, 175, 80, 0.08);
+}
+
+.role-buttons button.active {
+  background: linear-gradient(135deg, var(--kb-primary), var(--kb-primary-light));
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(46, 125, 50, 0.25);
+}
+
+.card form,
+.auth-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.form-group label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kb-text);
+}
+
+.card input,
+.card select,
+.form-group input,
+.form-group select {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1.5px solid var(--kb-border);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  background-color: var(--kb-bg-cream);
+  color: var(--kb-text);
+  outline: none;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
+}
+
+.card input:focus,
+.card select:focus,
+.form-group input:focus,
+.form-group select:focus {
+  border-color: var(--kb-primary);
+  background-color: var(--kb-surface);
+  box-shadow: var(--shadow-focus);
+}
+
+.farm-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-top: 1px dashed var(--kb-border-strong);
+  padding-top: 14px;
+  margin-top: 4px;
+}
+
+.farm-section h4 {
+  margin: 0;
+  color: var(--kb-primary-dark);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+}
+
+.row input,
+.row select {
+  flex: 1;
+}
+
+.auth-forgot-row {
+  text-align: right;
+  margin: -4px 0 4px;
+  font-size: 13px;
+}
+
+.auth-forgot-row a {
+  color: var(--kb-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.auth-forgot-row a:hover {
+  color: var(--kb-primary-dark);
+  text-decoration: underline;
+}
+
+.submit-btn,
+.auth-card button[type="submit"] {
+  width: 100%;
+  padding: 13px 18px;
+  margin-top: 4px;
+  background: linear-gradient(135deg, var(--kb-primary), var(--kb-primary-light));
+  color: #ffffff;
+  border: none;
+  border-radius: var(--radius-md);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(46, 125, 50, 0.24);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast), filter var(--transition-fast);
+}
+
+.submit-btn:hover,
+.auth-card button[type="submit"]:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(46, 125, 50, 0.3);
+  filter: brightness(1.03);
+}
+
+.submit-btn:active,
+.auth-card button[type="submit"]:active {
+  transform: translateY(0);
+}
+
+.auth-card button[type="submit"]:disabled {
+  background: #a5d6a7;
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.msg {
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.msg.success {
+  background: var(--kb-success-soft);
+  color: var(--kb-success);
+  border: 1px solid var(--kb-success-border);
+}
+
+.msg.error,
+.error-msg {
+  padding: 11px 14px;
+  margin: 0 0 14px;
+  border-radius: var(--radius-md);
+  background: var(--kb-danger-soft);
+  color: var(--kb-danger-dark);
+  border: 1px solid var(--kb-danger-border);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.auth-footer {
+  margin: 20px 0 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--kb-text-secondary);
+}
+
+.auth-footer-back {
+  margin-top: 8px;
+}
+
+.auth-footer a {
+  color: var(--kb-primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.auth-footer a:hover {
+  color: var(--kb-primary-dark);
+  text-decoration: underline;
+}
+
+@media (max-width: 480px) {
+  .card,
+  .auth-card {
+    padding: 28px 20px;
+  }
+  .row {
+    flex-direction: column;
+  }
+}

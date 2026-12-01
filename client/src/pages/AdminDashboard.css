@@ -1,0 +1,224 @@
+/* ================= ADMIN DASHBOARD ================= */
+.kb-admin-page {
+  min-height: 100vh;
+  background-color: var(--kb-bg);
+  font-family: var(--font-body);
+  color: var(--kb-text);
+}
+
+.kb-admin-page *,
+.kb-admin-page *::before,
+.kb-admin-page *::after {
+  box-sizing: border-box;
+}
+
+.kb-admin-content {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 28px 24px;
+}
+
+.kb-admin-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.kb-admin-header h2 {
+  margin: 0;
+  color: var(--kb-primary-dark);
+  font-size: 26px;
+}
+
+.kb-admin-subtitle {
+  margin: 4px 0 0;
+  color: var(--kb-text-secondary);
+  font-size: 14px;
+}
+
+.kb-admin-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.kb-admin-stat-card {
+  background-color: var(--kb-surface);
+  border: 1px solid var(--kb-border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  box-shadow: var(--shadow-sm);
+}
+
+.kb-admin-stat-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kb-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.kb-admin-stat-value {
+  margin-top: 8px;
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--kb-primary-dark);
+}
+
+.kb-admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.kb-admin-tab {
+  padding: 9px 18px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--kb-border-strong);
+  background-color: var(--kb-surface);
+  color: var(--kb-primary-dark);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.kb-admin-tab:hover {
+  background-color: var(--kb-primary-soft);
+}
+
+.kb-admin-tab-active {
+  background-color: var(--kb-primary);
+  color: #ffffff;
+  border-color: var(--kb-primary);
+}
+
+.kb-admin-section {
+  background-color: var(--kb-surface);
+  border: 1px solid var(--kb-border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  margin-bottom: 24px;
+  box-shadow: var(--shadow-sm);
+}
+
+.kb-admin-section h3 {
+  margin: 0 0 16px;
+  color: var(--kb-primary-dark);
+  font-size: 18px;
+}
+
+.kb-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.kb-admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  text-align: left;
+}
+
+.kb-admin-table th {
+  background-color: var(--kb-bg);
+  color: var(--kb-primary-dark);
+  font-weight: 700;
+  padding: 12px 14px;
+  border-bottom: 2px solid var(--kb-border-strong);
+  white-space: nowrap;
+}
+
+.kb-admin-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #eef2ec;
+  color: var(--kb-text-secondary);
+  vertical-align: middle;
+}
+
+.kb-admin-table tbody tr:hover {
+  background-color: var(--kb-bg-cream);
+}
+
+.kb-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.kb-badge-admin {
+  background-color: #e0e7ff;
+  color: #3730a3;
+}
+
+.kb-badge-farmer {
+  background-color: var(--kb-success-soft);
+  color: var(--kb-success);
+}
+
+.kb-badge-customer {
+  background-color: #f3f4f6;
+  color: #374151;
+}
+
+.kb-badge-pending {
+  background-color: var(--kb-accent-soft);
+  color: #92400e;
+}
+
+.kb-badge-verified,
+.kb-badge-approved {
+  background-color: var(--kb-success-soft);
+  color: var(--kb-success);
+}
+
+.kb-badge-rejected {
+  background-color: var(--kb-danger-soft);
+  color: var(--kb-danger-dark);
+}
+
+.kb-admin-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kb-btn-approve {
+  padding: 6px 12px;
+  background-color: var(--kb-primary);
+  color: #ffffff;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kb-btn-approve:hover {
+  background-color: var(--kb-primary-dark);
+}
+
+.kb-btn-reject,
+.kb-btn-delete {
+  padding: 6px 12px;
+  background-color: var(--kb-danger-soft);
+  color: var(--kb-danger-dark);
+  border: 1px solid var(--kb-danger-border);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kb-btn-reject:hover,
+.kb-btn-delete:hover {
+  background-color: #fee2e2;
+}
