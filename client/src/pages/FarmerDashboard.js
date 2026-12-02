@@ -1,5 +1,29 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import NotificationCenter from '../components/NotificationCenter';
+
+const parseSafeJson = async (res) => {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+const getTotalProductStock = (product) =>
+  (product?.variants || []).reduce(
+    (sum, v) => sum + Math.max(0, Number(v.stock) || 0),
+    0
+  );
+
+const deriveProductStatus = (product) => {
+  if (product?.isVisible === false) return 'HIDDEN';
+  if (product?.isAvailable === false || getTotalProductStock(product) <= 0) {
+    return 'UNAVAILABLE';
+  }
+  return 'AVAILABLE';
+};
 
 function FarmerDashboard() {
   const navigate = useNavigate();
@@ -11,13 +35,33 @@ function FarmerDashboard() {
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState({ text: '', type: '' });
 
+  // Phase 2: Farm Profile, Verification, Inventory, Alerts & Stock Logs
+  const [farmProfile, setFarmProfile] = useState(null);
+  const [profileForm, setProfileForm] = useState({
+    farmName: '',
+    farmAddress: '',
+    farmDescription: '',
+    landArea: '',
+    landAreaUnit: 'ACRE',
+    contactPhone: '',
+    contactEmail: '',
+    lowStockThreshold: 5,
+  });
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  const [alerts, setAlerts] = useState([]);
+  const [stockLogs, setStockLogs] = useState([]);
+  const [lowStockThreshold, setLowStockThreshold] = useState(5);
+  const [stockDrafts, setStockDrafts] = useState({});
+  const [updatingKey, setUpdatingKey] = useState('');
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+
   const token = localStorage.getItem('token');
   const user = JSON.parse(localStorage.getItem('user') || '{}');
-  const currentFarmerId = user._id || user.id;
 
   const showToast = (text, type = 'success') => {
     setToast({ text, type });
-    setTimeout(() => setToast({ text: '', type: '' }), 3000);
+    setTimeout(() => setToast({ text: '', type: '' }), 3500);
   };
 
   const handleLogout = () => {
@@ -35,34 +79,120 @@ function FarmerDashboard() {
     // eslint-disable-next-line
   }, []);
 
+  const syncDraftsFromProducts = (prods) => {
+    const drafts = {};
+    (prods || []).forEach((p) => {
+      (p.variants || []).forEach((v) => {
+        drafts[`${p._id}__${v.unitLabel}`] = v.stock ?? 0;
+      });
+    });
+    setStockDrafts(drafts);
+  };
+
   const fetchDashboardData = async () => {
     setLoading(true);
     try {
-      const [prodRes, ordRes] = await Promise.all([
-        fetch('http://localhost:5000/api/products', {
+      const [prodRes, ordRes, profRes, invRes, notifRes] = await Promise.all([
+        fetch('http://localhost:5000/api/products/my-products', {
           headers: { Authorization: `Bearer ${token}` },
         }),
         fetch('http://localhost:5000/api/orders/farmer-orders', {
           headers: { Authorization: `Bearer ${token}` },
         }),
+        fetch('http://localhost:5000/api/farmer/profile', {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        fetch('http://localhost:5000/api/farmer/inventory', {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        fetch('http://localhost:5000/api/notifications/unread-count', {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
       ]);
 
-      const prodData = await prodRes.json();
-      const allProducts = Array.isArray(prodData) ? prodData : prodData.products || [];
-      const mine = allProducts.filter((p) => {
-        const fid = p.farmerId?._id || p.farmerId;
-        return String(fid) === String(currentFarmerId);
-      });
-      setMyProducts(mine);
+      let loadedProducts = null;
+      if (prodRes.ok) {
+        const prodData = await parseSafeJson(prodRes);
+        loadedProducts = Array.isArray(prodData)
+          ? prodData
+          : Array.isArray(prodData?.products)
+          ? prodData.products
+          : [];
+      }
 
       if (ordRes.ok) {
-        const ordData = await ordRes.json();
+        const ordData = await parseSafeJson(ordRes);
         setFarmerOrders(Array.isArray(ordData) ? ordData : []);
+      }
+
+      if (profRes.ok) {
+        const profData = await parseSafeJson(profRes);
+        if (profData?.profile) {
+          setFarmProfile(profData.profile);
+          setProfileForm({
+            farmName: profData.profile.farmName || '',
+            farmAddress: profData.profile.farmAddress || '',
+            farmDescription: profData.profile.farmDescription || '',
+            landArea: profData.profile.landArea || '',
+            landAreaUnit: profData.profile.landAreaUnit || 'ACRE',
+            contactPhone: profData.profile.contactPhone || '',
+            contactEmail: profData.profile.contactEmail || '',
+            lowStockThreshold: profData.profile.lowStockThreshold ?? 5,
+          });
+          setLowStockThreshold(profData.profile.lowStockThreshold ?? 5);
+        }
+      }
+
+      if (invRes.ok) {
+        const invData = await parseSafeJson(invRes);
+        if (invData) {
+          setAlerts(Array.isArray(invData.alerts) ? invData.alerts : []);
+          setStockLogs(Array.isArray(invData.stockLogs) ? invData.stockLogs : []);
+          if (invData.lowStockThreshold !== undefined) {
+            setLowStockThreshold(invData.lowStockThreshold);
+          }
+          if (!loadedProducts && Array.isArray(invData.products)) {
+            loadedProducts = invData.products;
+          }
+        }
+      }
+
+      if (loadedProducts) {
+        setMyProducts(loadedProducts);
+        syncDraftsFromProducts(loadedProducts);
+      } else {
+        showToast('Unable to load your products and inventory.', 'error');
+      }
+
+      if (notifRes.ok) {
+        const notifData = await parseSafeJson(notifRes);
+        setUnreadNotifications(Number(notifData?.unreadCount) || 0);
       }
     } catch (err) {
       showToast('Failed to load dashboard data.', 'error');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const refreshInventoryOnly = async () => {
+    try {
+      const res = await fetch('http://localhost:5000/api/farmer/inventory', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await parseSafeJson(res);
+      if (res.ok && data) {
+        const list = Array.isArray(data.products) ? data.products : [];
+        setMyProducts(list);
+        syncDraftsFromProducts(list);
+        setAlerts(Array.isArray(data.alerts) ? data.alerts : []);
+        setStockLogs(Array.isArray(data.stockLogs) ? data.stockLogs : []);
+        if (data.lowStockThreshold !== undefined) {
+          setLowStockThreshold(data.lowStockThreshold);
+        }
+      }
+    } catch {
+      // ignore background refresh error
     }
   };
 
@@ -87,6 +217,9 @@ function FarmerDashboard() {
         prev.map((o) => (o._id === orderId ? { ...o, status: newStatus } : o))
       );
       showToast(`Order marked as ${newStatus}.`, 'success');
+      if (['REJECTED', 'CANCELLED'].includes(newStatus)) {
+        refreshInventoryOnly();
+      }
     } catch (err) {
       showToast('Server error while updating order.', 'error');
     }
@@ -134,7 +267,133 @@ function FarmerDashboard() {
     }
   };
 
-  // Live metrics
+  const handleSaveFarmProfile = async (e) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    try {
+      const res = await fetch('http://localhost:5000/api/farmer/profile', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          ...profileForm,
+          landArea: Number(profileForm.landArea),
+          lowStockThreshold: Number(profileForm.lowStockThreshold),
+          resubmitForVerification: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.message || 'Failed to update farm profile.', 'error');
+        return;
+      }
+
+      setFarmProfile(data.profile);
+      setLowStockThreshold(data.profile.lowStockThreshold ?? 5);
+      showToast('Farm profile updated successfully.', 'success');
+      refreshInventoryOnly();
+    } catch {
+      showToast('Server error while saving farm profile.', 'error');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleUpdateVariantStock = async (productId, unitLabel) => {
+    const key = `${productId}__${unitLabel}`;
+    const rawVal = stockDrafts[key];
+    const numericStock = Number(rawVal);
+
+    if (!Number.isFinite(numericStock) || numericStock < 0) {
+      showToast('Stock quantity cannot be negative.', 'error');
+      return;
+    }
+
+    setUpdatingKey(key);
+    try {
+      const res = await fetch(
+        `http://localhost:5000/api/farmer/inventory/${productId}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            unitLabel,
+            stock: Math.floor(numericStock),
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.message || 'Failed to update stock.', 'error');
+        return;
+      }
+      showToast('Stock updated successfully.', 'success');
+      await refreshInventoryOnly();
+    } catch {
+      showToast('Server error while updating stock.', 'error');
+    } finally {
+      setUpdatingKey('');
+    }
+  };
+
+  const handleToggleProductFlag = async (productId, updates) => {
+    setUpdatingKey(`flag__${productId}`);
+    try {
+      const res = await fetch(
+        `http://localhost:5000/api/farmer/products/${productId}/availability`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(updates),
+        }
+      );
+      const data = await parseSafeJson(res);
+      if (!res.ok || !data?.product) {
+        showToast(data?.message || 'Could not update product status.', 'error');
+        return;
+      }
+      setMyProducts((prev) =>
+        prev.map((p) => (p._id === productId ? data.product : p))
+      );
+      showToast(data.message || 'Product status updated.', 'success');
+    } catch {
+      showToast('Server error while updating product status.', 'error');
+    } finally {
+      setUpdatingKey('');
+    }
+  };
+
+  const handleAcknowledgeAlert = async (alertId) => {
+    try {
+      const res = await fetch(
+        `http://localhost:5000/api/farmer/alerts/${alertId}/acknowledge`,
+        {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      if (res.ok) {
+        setAlerts((prev) =>
+          prev.map((a) =>
+            a._id === alertId ? { ...a, status: 'ACKNOWLEDGED' } : a
+          )
+        );
+        showToast('Low-stock alert acknowledged.', 'success');
+      }
+    } catch {
+      showToast('Server error while acknowledging alert.', 'error');
+    }
+  };
+
+  // Live metrics (Existing Analytics — preserved)
   const totalRevenue = farmerOrders
     .filter((o) => (o.status || 'PENDING') !== 'REJECTED')
     .reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
@@ -192,6 +451,10 @@ function FarmerDashboard() {
           { label: 'Grains', pct: 40 },
         ];
 
+  const activeAlertsCount = alerts.filter((a) => a.status === 'ACTIVE').length;
+  const verificationStatus = farmProfile?.verificationStatus || 'PENDING';
+  const isVerified = verificationStatus === 'VERIFIED';
+
   // Filtered Orders & Products
   const combinedQuery = (tableSearch || searchQuery).toLowerCase();
 
@@ -221,7 +484,7 @@ function FarmerDashboard() {
       {/* LEFT GREEN SIDEBAR */}
       <aside className="sfl-sidebar">
         <div className="sfl-brand-box" onClick={() => setActiveTab('dashboard')}>
-          <div className="sfl-brand-icon">🌿</div>
+          <div className="sfl-brand-icon">KB</div>
           <div>
             <div className="sfl-brand-title">Kisaan</div>
             <div className="sfl-brand-sub">Basket Farm</div>
@@ -234,34 +497,57 @@ function FarmerDashboard() {
             className={`sfl-nav-btn ${activeTab === 'dashboard' ? 'active' : ''}`}
             onClick={() => setActiveTab('dashboard')}
           >
-            <span className="sfl-icon">▦</span> Dashboard
+            Dashboard
           </button>
           <button
             type="button"
             className={`sfl-nav-btn ${activeTab === 'orders' ? 'active' : ''}`}
             onClick={() => setActiveTab('orders')}
           >
-            <span className="sfl-icon">📦</span> Orders ({farmerOrders.length})
+            Orders ({farmerOrders.length})
           </button>
           <button
             type="button"
             className={`sfl-nav-btn ${activeTab === 'products' ? 'active' : ''}`}
             onClick={() => setActiveTab('products')}
           >
-            <span className="sfl-icon">🌾</span> My Products ({myProducts.length})
+            My Products ({myProducts.length})
+          </button>
+          <button
+            type="button"
+            className={`sfl-nav-btn ${activeTab === 'inventory' ? 'active' : ''}`}
+            onClick={() => setActiveTab('inventory')}
+          >
+            Inventory &amp; Alerts
+            {activeAlertsCount > 0 ? ` (${activeAlertsCount})` : ''}
+          </button>
+          <button
+            type="button"
+            className={`sfl-nav-btn ${activeTab === 'farm-profile' ? 'active' : ''}`}
+            onClick={() => setActiveTab('farm-profile')}
+          >
+            Farm Profile
+          </button>
+          <button
+            type="button"
+            className={`sfl-nav-btn ${activeTab === 'notifications' ? 'active' : ''}`}
+            onClick={() => setActiveTab('notifications')}
+          >
+            Notifications
+            {unreadNotifications > 0 ? ` (${unreadNotifications})` : ''}
           </button>
           <button
             type="button"
             className="sfl-nav-btn"
             onClick={() => navigate('/farmer/add-product')}
           >
-            <span className="sfl-icon">＋</span> Add Product
+            Add Product
           </button>
         </nav>
 
         <div className="sfl-sidebar-footer">
           <button type="button" className="sfl-nav-btn" onClick={handleLogout}>
-            <span className="sfl-icon">↪</span> Log out
+            Log out
           </button>
         </div>
       </aside>
@@ -277,7 +563,6 @@ function FarmerDashboard() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
-            <span className="sfl-search-icon">🔍</span>
           </div>
 
           <div className="sfl-topbar-right">
@@ -302,6 +587,40 @@ function FarmerDashboard() {
 
         {/* WORKSPACE BODY */}
         <div className="sfl-content">
+          {farmProfile && (
+            <div
+              className={`kb-verify-banner kb-verify-${verificationStatus.toLowerCase()}`}
+            >
+              <div>
+                <strong>
+                  Verification Status: {verificationStatus}
+                </strong>
+                {verificationStatus === 'PENDING' && (
+                  <span>
+                    {' '}
+                    — Admin approval is required before adding products, managing stock, or updating orders.
+                  </span>
+                )}
+                {verificationStatus === 'REJECTED' && (
+                  <span>
+                    {' '}
+                    — Reason: {farmProfile.rejectionReason || 'Verification rejected.'} Update your Farm Profile to resubmit.
+                  </span>
+                )}
+                {verificationStatus === 'VERIFIED' && (
+                  <span> — Your farm is verified and active on the marketplace.</span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="kb-btn-secondary"
+                onClick={() => setActiveTab('farm-profile')}
+              >
+                View Farm Profile
+              </button>
+            </div>
+          )}
+
           {toast.text && (
             <div className={`sfl-toast ${toast.type === 'error' ? 'error' : 'success'}`}>
               {toast.text}
@@ -417,22 +736,18 @@ function FarmerDashboard() {
                 {/* 2x2 KPI CARDS */}
                 <div className="sfl-kpi-grid">
                   <div className="sfl-card sfl-kpi-card">
-                    <div className="sfl-kpi-icon">🛒</div>
                     <div className="sfl-kpi-num">{farmerOrders.length}</div>
                     <div className="sfl-kpi-label">Total Orders</div>
                   </div>
                   <div className="sfl-card sfl-kpi-card">
-                    <div className="sfl-kpi-icon">⏳</div>
                     <div className="sfl-kpi-num">{pendingOrders}</div>
                     <div className="sfl-kpi-label">Pending Orders</div>
                   </div>
                   <div className="sfl-card sfl-kpi-card">
-                    <div className="sfl-kpi-icon">🌾</div>
                     <div className="sfl-kpi-num green">{myProducts.length}</div>
                     <div className="sfl-kpi-label green">Listed Products</div>
                   </div>
                   <div className="sfl-card sfl-kpi-card">
-                    <div className="sfl-kpi-icon">✅</div>
                     <div className="sfl-kpi-num brown">{deliveredOrders}</div>
                     <div className="sfl-kpi-label">Delivered</div>
                   </div>
@@ -474,8 +789,461 @@ function FarmerDashboard() {
             </div>
           )}
 
+          {/* FARM PROFILE TAB */}
+          {activeTab === 'farm-profile' && (
+            <div className="sfl-table-section">
+              <div className="sfl-table-header">
+                <h3>Farm Profile &amp; Verification</h3>
+              </div>
+
+              <div className="kb-profile-grid">
+                <section className="sfl-card">
+                  <div className="kb-profile-card-head">
+                    <h3>Farm Information</h3>
+                    <span className="kb-role-tag">{verificationStatus}</span>
+                  </div>
+
+                  <form onSubmit={handleSaveFarmProfile}>
+                    <div className="kb-field">
+                      <label>Farm Name</label>
+                      <input
+                        type="text"
+                        value={profileForm.farmName}
+                        onChange={(e) =>
+                          setProfileForm({ ...profileForm, farmName: e.target.value })
+                        }
+                        required
+                      />
+                    </div>
+
+                    <div className="kb-field">
+                      <label>Farm Address</label>
+                      <textarea
+                        rows="2"
+                        value={profileForm.farmAddress}
+                        onChange={(e) =>
+                          setProfileForm({ ...profileForm, farmAddress: e.target.value })
+                        }
+                        required
+                      />
+                    </div>
+
+                    <div className="kb-field">
+                      <label>Farm Description</label>
+                      <textarea
+                        rows="3"
+                        value={profileForm.farmDescription}
+                        onChange={(e) =>
+                          setProfileForm({
+                            ...profileForm,
+                            farmDescription: e.target.value,
+                          })
+                        }
+                        placeholder="Describe your farm practices, crops, and harvest quality..."
+                      />
+                    </div>
+
+                    <div className="kb-profile-row-2">
+                      <div className="kb-field">
+                        <label>Land Area</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          value={profileForm.landArea}
+                          onChange={(e) =>
+                            setProfileForm({ ...profileForm, landArea: e.target.value })
+                          }
+                          required
+                        />
+                      </div>
+                      <div className="kb-field">
+                        <label>Land Area Unit</label>
+                        <select
+                          value={profileForm.landAreaUnit}
+                          onChange={(e) =>
+                            setProfileForm({
+                              ...profileForm,
+                              landAreaUnit: e.target.value,
+                            })
+                          }
+                        >
+                          <option value="ACRE">Acre</option>
+                          <option value="HECTARE">Hectare</option>
+                          <option value="BIGHA">Bigha</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="kb-profile-row-2">
+                      <div className="kb-field">
+                        <label>Contact Phone</label>
+                        <input
+                          type="text"
+                          maxLength={10}
+                          value={profileForm.contactPhone}
+                          onChange={(e) =>
+                            setProfileForm({
+                              ...profileForm,
+                              contactPhone: e.target.value.replace(/\D/g, ''),
+                            })
+                          }
+                          placeholder="10-digit mobile number"
+                        />
+                      </div>
+                      <div className="kb-field">
+                        <label>Contact Email</label>
+                        <input
+                          type="email"
+                          value={profileForm.contactEmail}
+                          onChange={(e) =>
+                            setProfileForm({
+                              ...profileForm,
+                              contactEmail: e.target.value,
+                            })
+                          }
+                          placeholder="contact@farm.com"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="kb-field">
+                      <label>Low-Stock Alert Threshold (Units)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={profileForm.lowStockThreshold}
+                        onChange={(e) =>
+                          setProfileForm({
+                            ...profileForm,
+                            lowStockThreshold: e.target.value,
+                          })
+                        }
+                      />
+                      <small className="kb-field-hint">
+                        Alerts trigger once when variant stock falls below this number.
+                      </small>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="kb-submit-btn"
+                      disabled={savingProfile}
+                    >
+                      {savingProfile
+                        ? 'Saving...'
+                        : verificationStatus === 'REJECTED'
+                        ? 'Save & Resubmit for Verification'
+                        : 'Save Farm Profile'}
+                    </button>
+                  </form>
+                </section>
+
+                <section className="sfl-card">
+                  <div className="kb-profile-card-head">
+                    <h3>Verification Details</h3>
+                  </div>
+                  <p className="kb-muted-note">
+                    <strong>Current Status:</strong> {verificationStatus}
+                  </p>
+                  {farmProfile?.verifiedAt && (
+                    <p className="kb-muted-note">
+                      <strong>Verified On:</strong>{' '}
+                      {new Date(farmProfile.verifiedAt).toLocaleDateString('en-IN')}
+                    </p>
+                  )}
+                  {farmProfile?.rejectionReason && (
+                    <div className="kb-order-cancelled-box">
+                      <strong>Rejection Reason</strong>
+                      <p>{farmProfile.rejectionReason}</p>
+                    </div>
+                  )}
+                  <p className="kb-muted-note">
+                    Once an administrator verifies your farm profile, you can publish new products, manage variant stock levels, toggle product availability/visibility, and process customer orders.
+                  </p>
+                </section>
+              </div>
+            </div>
+          )}
+
+          {/* INVENTORY & LOW-STOCK ALERTS TAB */}
+          {activeTab === 'inventory' && (
+            <div className="sfl-table-section">
+              <div className="sfl-table-header">
+                <h3>
+                  Low-Stock Alerts{' '}
+                  <span className="sfl-sub-cell">
+                    (Threshold: &lt; {lowStockThreshold} units)
+                  </span>
+                </h3>
+              </div>
+
+              <div className="sfl-card sfl-table-card" style={{ marginBottom: '22px' }}>
+                {alerts.filter((a) => a.status !== 'RESOLVED').length === 0 ? (
+                  <p className="sfl-empty">No active low-stock alerts.</p>
+                ) : (
+                  <table className="sfl-table">
+                    <thead>
+                      <tr>
+                        <th>Product</th>
+                        <th>Variant</th>
+                        <th>Current Stock</th>
+                        <th>Threshold</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {alerts
+                        .filter((a) => a.status !== 'RESOLVED')
+                        .map((alert) => (
+                          <tr key={alert._id}>
+                            <td>
+                              <strong>{alert.productName}</strong>
+                            </td>
+                            <td>{alert.unitLabel}</td>
+                            <td>
+                              <strong className="kb-stock-out">{alert.currentStock}</strong>
+                            </td>
+                            <td>{alert.threshold}</td>
+                            <td>
+                              <span className="sfl-chip">{alert.status}</span>
+                            </td>
+                            <td>
+                              {alert.status === 'ACTIVE' ? (
+                                <button
+                                  type="button"
+                                  className="sfl-btn-accept"
+                                  onClick={() => handleAcknowledgeAlert(alert._id)}
+                                >
+                                  Acknowledge
+                                </button>
+                              ) : (
+                                <span className="sfl-sub-cell">Acknowledged</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              <div className="sfl-table-header">
+                <h3>Inventory &amp; Product Availability</h3>
+              </div>
+
+              <div className="sfl-card sfl-table-card" style={{ marginBottom: '22px' }}>
+                {myProducts.length === 0 ? (
+                  <p className="sfl-empty">No products found.</p>
+                ) : (
+                  <table className="sfl-table">
+                    <thead>
+                      <tr>
+                        <th>Product</th>
+                        <th>Status</th>
+                        <th>Variant Stock Controls</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {myProducts.map((product) => {
+                        const productStatus = deriveProductStatus(product);
+                        const totalStock = getTotalProductStock(product);
+                        return (
+                          <tr key={product._id}>
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                {product.imageUrl ? (
+                                  <img
+                                    src={product.imageUrl}
+                                    alt={product.name}
+                                    style={{
+                                      width: '40px',
+                                      height: '40px',
+                                      objectFit: 'cover',
+                                      borderRadius: '8px',
+                                    }}
+                                  />
+                                ) : (
+                                  <div
+                                    style={{
+                                      width: '40px',
+                                      height: '40px',
+                                      borderRadius: '8px',
+                                      background: '#e8f5e9',
+                                      color: '#2e7d32',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      fontWeight: 700,
+                                      fontSize: '0.8rem',
+                                    }}
+                                  >
+                                    KB
+                                  </div>
+                                )}
+                                <div>
+                                  <strong>{product.name}</strong>
+                                  <div className="sfl-sub-cell">
+                                    {product.category || 'Produce'} • Total: {totalStock} units
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                <select
+                                  className="sfl-status-select"
+                                  value={productStatus}
+                                  disabled={
+                                    !isVerified || updatingKey === `flag__${product._id}`
+                                  }
+                                  onChange={(e) =>
+                                    handleToggleProductFlag(product._id, {
+                                      status: e.target.value,
+                                    })
+                                  }
+                                >
+                                  <option value="AVAILABLE">Available</option>
+                                  <option value="UNAVAILABLE">Unavailable</option>
+                                  <option value="HIDDEN">Hidden</option>
+                                </select>
+                                {totalStock <= 0 && (
+                                  <span className="kb-low-tag">Out of Stock</span>
+                                )}
+                              </div>
+                            </td>
+                            <td>
+                              <div className="kb-inv-variants">
+                                {(product.variants || []).map((v) => {
+                                  const draftKey = `${product._id}__${v.unitLabel}`;
+                                  const qty = Number(v.stock) || 0;
+                                  const isOut = qty <= 0;
+                                  const isLow = qty > 0 && qty < lowStockThreshold;
+                                  return (
+                                    <div key={v.unitLabel} className="kb-inv-variant-row">
+                                      <span className="kb-inv-unit">
+                                        {v.unitLabel} (₹{v.price})
+                                        {isOut ? (
+                                          <span className="kb-low-tag">Out of Stock</span>
+                                        ) : isLow ? (
+                                          <span className="kb-low-tag">Low</span>
+                                        ) : null}
+                                      </span>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        className="kb-inv-input"
+                                        value={stockDrafts[draftKey] ?? v.stock}
+                                        disabled={!isVerified}
+                                        onChange={(e) =>
+                                          setStockDrafts((prev) => ({
+                                            ...prev,
+                                            [draftKey]: e.target.value,
+                                          }))
+                                        }
+                                      />
+                                      <button
+                                        type="button"
+                                        className="sfl-btn-accept"
+                                        disabled={!isVerified || updatingKey === draftKey}
+                                        onClick={() =>
+                                          handleUpdateVariantStock(
+                                            product._id,
+                                            v.unitLabel
+                                          )
+                                        }
+                                      >
+                                        {updatingKey === draftKey ? 'Saving...' : 'Update'}
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              <div className="sfl-table-header">
+                <h3>Recent Stock Changes</h3>
+              </div>
+
+              <div className="sfl-card sfl-table-card">
+                {stockLogs.length === 0 ? (
+                  <p className="sfl-empty">No stock changes recorded yet.</p>
+                ) : (
+                  <table className="sfl-table">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Product</th>
+                        <th>Variant</th>
+                        <th>Previous</th>
+                        <th>New</th>
+                        <th>Change</th>
+                        <th>Reason</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {stockLogs.map((log) => (
+                        <tr key={log._id}>
+                          <td>
+                            {new Date(log.createdAt).toLocaleString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </td>
+                          <td>
+                            <strong>{log.productName}</strong>
+                          </td>
+                          <td>{log.unitLabel}</td>
+                          <td>{log.previousStock}</td>
+                          <td>{log.newStock}</td>
+                          <td>
+                            <strong
+                              className={
+                                log.changeAmount < 0 ? 'kb-stock-out' : 'kb-stock-ok'
+                              }
+                            >
+                              {log.changeAmount > 0
+                                ? `+${log.changeAmount}`
+                                : log.changeAmount}
+                            </strong>
+                          </td>
+                          <td>
+                            <span className="sfl-chip">{log.reason}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* NOTIFICATIONS TAB */}
+          {activeTab === 'notifications' && (
+            <div className="sfl-table-section">
+              <div className="sfl-table-header">
+                <h3>Notifications</h3>
+              </div>
+              <NotificationCenter
+                mode="panel"
+                onUnreadChange={(count) => setUnreadNotifications(count)}
+              />
+            </div>
+          )}
+
           {/* BOTTOM TABLE: ORDERS (on Dashboard & Orders tab) OR PRODUCTS (on Products tab) */}
-          {activeTab === 'products' ? (
+          {activeTab === 'products' && (
             <div className="sfl-table-section">
               <div className="sfl-table-header">
                 <h3>My Listed Products</h3>
@@ -500,54 +1268,125 @@ function FarmerDashboard() {
                       <tr>
                         <th>Product</th>
                         <th>Category</th>
-                        <th>Season</th>
-                        <th>Variants &amp; Stock</th>
+                        <th>Price, Unit &amp; Stock</th>
+                        <th>Status</th>
                         <th>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredProducts.map((product) => (
-                        <tr key={product._id}>
-                          <td>
-                            <strong>{product.name}</strong>
-                          </td>
-                          <td>{product.category || 'Produce'}</td>
-                          <td>{product.season || 'All Season'}</td>
-                          <td>
-                            <div className="sfl-chips">
-                              {product.variants?.map((v, idx) => (
-                                <span key={idx} className="sfl-chip">
-                                  {v.unitLabel}: ₹{v.price} ({v.stock} left)
-                                </span>
-                              ))}
-                            </div>
-                          </td>
-                          <td>
-                            <div className="sfl-actions">
-                              <button
-                                type="button"
-                                className="sfl-btn-accept"
-                                onClick={() => navigate(`/farmer/edit-product/${product._id}`)}
+                      {filteredProducts.map((product) => {
+                        const productStatus = deriveProductStatus(product);
+                        const totalStock = getTotalProductStock(product);
+                        return (
+                          <tr key={product._id}>
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                {product.imageUrl ? (
+                                  <img
+                                    src={product.imageUrl}
+                                    alt={product.name}
+                                    style={{
+                                      width: '44px',
+                                      height: '44px',
+                                      objectFit: 'cover',
+                                      borderRadius: '8px',
+                                    }}
+                                  />
+                                ) : (
+                                  <div
+                                    style={{
+                                      width: '44px',
+                                      height: '44px',
+                                      borderRadius: '8px',
+                                      background: '#e8f5e9',
+                                      color: '#2e7d32',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      fontWeight: 700,
+                                      fontSize: '0.8rem',
+                                    }}
+                                  >
+                                    KB
+                                  </div>
+                                )}
+                                <div>
+                                  <strong>{product.name}</strong>
+                                  <div className="sfl-sub-cell">
+                                    {product.season || 'All Season'} • Total Stock: {totalStock}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td>{product.category || 'Produce'}</td>
+                            <td>
+                              <div className="sfl-chips">
+                                {product.variants?.map((v, idx) => {
+                                  const qty = Number(v.stock) || 0;
+                                  return (
+                                    <span key={idx} className="sfl-chip">
+                                      {v.unitLabel}: ₹{v.price} • {qty} left
+                                      {qty <= 0
+                                        ? ' (Out of Stock)'
+                                        : qty < lowStockThreshold
+                                        ? ' (Low)'
+                                        : ''}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </td>
+                            <td>
+                              <select
+                                className="sfl-status-select"
+                                value={productStatus}
+                                disabled={
+                                  !isVerified || updatingKey === `flag__${product._id}`
+                                }
+                                onChange={(e) =>
+                                  handleToggleProductFlag(product._id, {
+                                    status: e.target.value,
+                                  })
+                                }
                               >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="sfl-btn-danger"
-                                onClick={() => handleDeleteProduct(product._id, product.name)}
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                                <option value="AVAILABLE">Available</option>
+                                <option value="UNAVAILABLE">Unavailable</option>
+                                <option value="HIDDEN">Hidden</option>
+                              </select>
+                            </td>
+                            <td>
+                              <div className="sfl-actions">
+                                <button
+                                  type="button"
+                                  className="sfl-btn-accept"
+                                  onClick={() =>
+                                    navigate(`/farmer/edit-product/${product._id}`)
+                                  }
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  className="sfl-btn-danger"
+                                  onClick={() =>
+                                    handleDeleteProduct(product._id, product.name)
+                                  }
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 )}
               </div>
             </div>
-          ) : (
+          )}
+
+          {(activeTab === 'dashboard' || activeTab === 'orders') && (
             <div className="sfl-table-section">
               <div className="sfl-table-header">
                 <h3>Transaction &amp; Order History</h3>
@@ -615,8 +1454,11 @@ function FarmerDashboard() {
                               >
                                 <option value="PENDING">PENDING</option>
                                 <option value="ACCEPTED">ACCEPTED</option>
+                                <option value="PROCESSING">PROCESSING</option>
+                                <option value="PACKED">PACKED</option>
                                 <option value="REJECTED">REJECTED</option>
                                 <option value="SHIPPED">SHIPPED</option>
+                                <option value="OUT_FOR_DELIVERY">OUT FOR DELIVERY</option>
                                 <option value="DELIVERED">DELIVERED</option>
                               </select>
                             </td>

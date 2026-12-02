@@ -1,18 +1,41 @@
 const express = require('express');
-const { getAdminOverview, deleteUser } = require('../controllers/adminController');
-const { protect } = require('../middleware/authMiddleware');
+const {
+  getAdminOverview,
+  verifyFarmProfile,
+  getCategories,
+  createCategory,
+  updateCategory,
+  toggleCategoryVisibility,
+  deleteCategory,
+  deleteProductAdmin,
+  moderateReview,
+  deleteReviewAdmin,
+  updateDelivery,
+  deleteUser,
+} = require('../controllers/adminController');
+const { protect, authorizeRoles } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
-// Middleware to ensure only ADMIN users can access
-const adminOnly = (req, res, next) => {
-  if ((req.user?.role || '').toUpperCase() !== 'ADMIN') {
-    return res.status(403).json({ message: 'Access denied. Admins only.' });
-  }
-  next();
-};
+// Protect every admin operation on the backend
+router.use(protect, authorizeRoles('ADMIN'));
 
-router.get('/overview', protect, adminOnly, getAdminOverview);
-router.delete('/users/:id', protect, adminOnly, deleteUser);
+router.get('/overview', getAdminOverview);
+router.put('/farm-profiles/:id/verify', verifyFarmProfile);
+
+router.get('/categories', getCategories);
+router.post('/categories', createCategory);
+router.put('/categories/:id', updateCategory);
+router.patch('/categories/:id/visibility', toggleCategoryVisibility);
+router.delete('/categories/:id', deleteCategory);
+
+router.delete('/products/:id', deleteProductAdmin);
+
+router.patch('/reviews/:id/moderate', moderateReview);
+router.delete('/reviews/:id', deleteReviewAdmin);
+
+router.patch('/deliveries/:id', updateDelivery);
+
+router.delete('/users/:id', deleteUser);
 
 module.exports = router;

@@ -112,7 +112,7 @@ function Register() {
   return (
     <div className="container">
       <div className="card">
-        <div className="kb-auth-brand">🌿 Fresh Organic Harvest</div>
+        <div className="kb-auth-brand">Fresh Organic Harvest</div>
         <h2>Kisaan Basket</h2>
         <p className="subtitle">Fresh Fruits & Vegetables Marketplace</p>
 

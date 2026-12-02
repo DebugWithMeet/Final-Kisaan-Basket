@@ -31,6 +31,11 @@ app.use('/api/products', productRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/payment', require('./routes/paymentRoutes'));
+app.use('/api/customer', require('./routes/customerRoutes'));
+app.use('/api/farmer', require('./routes/farmerRoutes'));
+app.use('/api/reviews', require('./routes/reviewRoutes'));
+app.use('/api/invoices', require('./routes/invoiceRoutes'));
+app.use('/api/notifications', require('./routes/notificationRoutes'));
 
 app.get('/', (req, res) => {
   res.send('Kisaan Basket Server Running');

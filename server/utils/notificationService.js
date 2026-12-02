@@ -222,7 +222,26 @@ const notifyOrderStatusUpdate = async (order, newStatus) => {
   }
 };
 
+// 3. NOTIFY FARMER WHEN STOCK FALLS BELOW THRESHOLD
+const notifyFarmerLowStock = async (farmer, productName, unitLabel, currentStock, threshold) => {
+  try {
+    if (!farmer) return;
+    const subject = `Low Stock Alert: ${productName} (${unitLabel}) — Kisaan Basket`;
+    const body =
+      `Hello ${farmer.name || 'Farmer'},\n\n` +
+      `Your product "${productName}" (${unitLabel}) is running low on stock.\n` +
+      `Current Stock: ${currentStock}\n` +
+      `Configured Alert Threshold: ${threshold}\n\n` +
+      `Please update your inventory in the Farmer Dashboard.`;
+
+    await sendEmail(farmer.email, subject, body);
+  } catch (err) {
+    console.error('notifyFarmerLowStock error:', err.message);
+  }
+};
+
 module.exports = {
   notifyOrderPlaced,
   notifyOrderStatusUpdate,
+  notifyFarmerLowStock,
 };

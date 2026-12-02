@@ -10,6 +10,7 @@ import ForgotPassword from './pages/ForgotPassword';
 import Marketplace from './pages/Marketplace';
 import Cart from './pages/Cart';
 import MyOrders from './pages/MyOrders';
+import CustomerProfile from './pages/CustomerProfile';
 import FarmerDashboard from './pages/FarmerDashboard';
 import AddProduct from './pages/AddProduct';
 import EditProduct from './pages/EditProduct';
@@ -41,6 +42,14 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={['CUSTOMER']}>
                 <MyOrders />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute allowedRoles={['CUSTOMER']}>
+                <CustomerProfile />
               </ProtectedRoute>
             }
           />

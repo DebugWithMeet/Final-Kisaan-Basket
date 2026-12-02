@@ -19,6 +19,14 @@ const productSchema = new mongoose.Schema(
       type: [variantSchema],
       validate: [(arr) => arr.length > 0, 'At least one variant is required'],
     },
+    isAvailable: {
+      type: Boolean,
+      default: true,
+    },
+    isVisible: {
+      type: Boolean,
+      default: true,
+    },
     farmerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

@@ -66,7 +66,7 @@ function Login() {
   return (
     <div className="auth-container">
       <div className="auth-card">
-        <div className="kb-auth-brand">🌿 Farm-to-Home Marketplace</div>
+        <div className="kb-auth-brand">Farm-to-Home Marketplace</div>
         <h2>Login — Kisaan Basket</h2>
 
         {infoMessage && <p className="msg success">{infoMessage}</p>}

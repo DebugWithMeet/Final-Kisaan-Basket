@@ -35,6 +35,11 @@ const userSchema = new mongoose.Schema(
       enum: ['CUSTOMER', 'FARMER', 'ADMIN'],
       default: 'CUSTOMER',
     },
+    // Optional customer profile details
+    alternatePhone: { type: String, trim: true, default: '' },
+    city: { type: String, trim: true, default: '' },
+    bio: { type: String, trim: true, default: '' },
+
     // Farmer details
     farmName: { type: String, trim: true, default: '' },
     farmAddress: { type: String, trim: true, default: '' },

@@ -6,6 +6,8 @@ import Footer from '../components/Footer';
 function Cart() {
   const navigate = useNavigate();
   const [cart, setCart] = useState([]);
+  const [savedAddresses, setSavedAddresses] = useState([]);
+  const [selectedAddressId, setSelectedAddressId] = useState('');
   const [shippingAddress, setShippingAddress] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('COD');
   const [loading, setLoading] = useState(false);
@@ -14,6 +16,9 @@ function Cart() {
   const token = localStorage.getItem('token');
   const user = JSON.parse(localStorage.getItem('user') || '{}');
 
+  const formatSavedAddress = (addr) =>
+    `${addr.recipientName} (${addr.phone}), ${addr.addressLine}, ${addr.city}, ${addr.state} - ${addr.pincode}`;
+
   useEffect(() => {
     if (!token) {
       navigate('/login');
@@ -21,6 +26,29 @@ function Cart() {
     }
     const savedCart = JSON.parse(localStorage.getItem('cart') || '[]');
     setCart(savedCart);
+
+    const fetchAddresses = async () => {
+      try {
+        const res = await fetch('http://localhost:5000/api/customer/addresses', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const list = await res.json();
+          if (Array.isArray(list) && list.length > 0) {
+            setSavedAddresses(list);
+            const defaultAddr = list.find((a) => a.isDefault) || list[0];
+            setSelectedAddressId(defaultAddr._id);
+            setShippingAddress((prev) =>
+              prev ? prev : formatSavedAddress(defaultAddr)
+            );
+          }
+        }
+      } catch {
+        // Keep manual shipping address entry working even if address fetch fails
+      }
+    };
+
+    fetchAddresses();
   }, [navigate, token]);
 
   const updateCart = (updatedCart) => {
@@ -232,7 +260,6 @@ function Cart() {
 
         {cart.length === 0 ? (
           <div className="kb-cart-empty">
-            <div className="kb-empty-icon" aria-hidden="true">🧺</div>
             <h3>Your basket is empty</h3>
             <p>Your cart is empty. Explore seasonal fruits and vegetables grown by local farmers.</p>
             <button className="kb-shop-btn" onClick={() => navigate('/marketplace')}>
@@ -257,7 +284,7 @@ function Cart() {
                       />
                     ) : (
                       <div className="kb-cart-item-img kb-cart-img-fallback" aria-hidden="true">
-                        🌿
+                        KB
                       </div>
                     )}
                     <div className="kb-item-details">
@@ -323,6 +350,42 @@ function Cart() {
                 <span>Total Amount</span>
                 <span>₹{totalAmount}</span>
               </div>
+
+              {savedAddresses.length > 0 && (
+                <div className="kb-form-group">
+                  <div className="kb-address-select-head">
+                    <label htmlFor="kb-saved-address-select">Saved Delivery Address</label>
+                    <button
+                      type="button"
+                      className="kb-btn-link"
+                      onClick={() => navigate('/profile')}
+                    >
+                      Manage
+                    </button>
+                  </div>
+                  <select
+                    id="kb-saved-address-select"
+                    value={selectedAddressId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setSelectedAddressId(id);
+                      const chosen = savedAddresses.find((a) => a._id === id);
+                      if (chosen) {
+                        setShippingAddress(formatSavedAddress(chosen));
+                      }
+                    }}
+                  >
+                    {savedAddresses.map((addr) => (
+                      <option key={addr._id} value={addr._id}>
+                        {addr.label}
+                        {addr.isDefault ? ' (Default)' : ''} — {addr.recipientName},{' '}
+                        {addr.city}
+                      </option>
+                    ))}
+                    <option value="">Enter a different address below</option>
+                  </select>
+                </div>
+              )}
 
               <div className="kb-form-group">
                 <label>Shipping Address</label>

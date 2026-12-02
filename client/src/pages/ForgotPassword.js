@@ -91,7 +91,7 @@ function ForgotPassword() {
   return (
     <div className="auth-container">
       <div className="auth-card">
-        <div className="kb-auth-brand">🌿 Account Recovery</div>
+        <div className="kb-auth-brand">Account Recovery</div>
         <h2>Forgot Password</h2>
 
         {message && <p className="msg success">{message}</p>}

@@ -3,7 +3,9 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Role = require('../models/Roles');
+const FarmProfile = require('../models/FarmProfile');
 const nodemailer = require('nodemailer');
+const { notifyAdmins } = require('../utils/inAppNotificationService');
 
 const router = express.Router();
 
@@ -58,6 +60,31 @@ router.post('/register', async (req, res) => {
       landArea: userRole === 'FARMER' ? Number(landArea) || 0 : 0,
       landAreaUnit: userRole === 'FARMER' ? landAreaUnit || 'ACRE' : 'ACRE',
     });
+
+    if (userRole === 'FARMER') {
+      const farmProfile = await FarmProfile.create({
+        ownerUserId: user._id,
+        farmName: (farmName || '').trim() || `${user.name}'s Farm`,
+        farmAddress: (farmAddress || '').trim() || 'Not provided',
+        landArea: Number(landArea) > 0 ? Number(landArea) : 1,
+        landAreaUnit: ['ACRE', 'HECTARE', 'BIGHA'].includes(landAreaUnit)
+          ? landAreaUnit
+          : 'ACRE',
+        contactPhone: user.phone,
+        contactEmail: user.email,
+        verificationStatus: 'PENDING',
+      });
+
+      await notifyAdmins({
+        type: 'FARMER_VERIFICATION_REQUEST',
+        title: `New Farmer Verification Request: ${farmProfile.farmName}`,
+        message: `${user.name} (${user.email}) registered a new farmer account awaiting verification.`,
+        relatedEntityType: 'FARM_PROFILE',
+        relatedEntityId: farmProfile._id,
+        dedupeKeyPrefix: `farm_verify_request:${farmProfile._id}`,
+        onlyIfNoUnread: true,
+      });
+    }
 
     res.status(201).json({
       message: 'Registration successful! You can now login.',

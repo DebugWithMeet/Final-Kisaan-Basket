@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
+import NotificationCenter from './NotificationCenter';
 
 function Navbar() {
   const navigate = useNavigate();
@@ -115,6 +116,18 @@ function Navbar() {
               >
                 {t('myOrders')}
               </button>
+              {token && (
+                <>
+                  <button
+                    type="button"
+                    className={isActive('/profile')}
+                    onClick={() => navigate('/profile')}
+                  >
+                    Profile
+                  </button>
+                  <NotificationCenter mode="dropdown" />
+                </>
+              )}
             </>
           )}
 

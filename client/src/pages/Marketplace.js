@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import ProductReviewsModal from '../components/ProductReviewsModal';
 import { useLanguage } from '../context/LanguageContext';
 
 function Marketplace() {
@@ -20,6 +21,8 @@ function Marketplace() {
     JSON.parse(localStorage.getItem('wishlist') || '[]')
   );
   const [showWishlistOnly, setShowWishlistOnly] = useState(false);
+  const [reviewProduct, setReviewProduct] = useState(null);
+  const [reviewSummaries, setReviewSummaries] = useState({});
 
   const token = localStorage.getItem('token');
   const user = JSON.parse(localStorage.getItem('user') || '{}');
@@ -44,10 +47,22 @@ function Marketplace() {
   const fetchProducts = async () => {
     try {
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch('http://localhost:5000/api/products', { headers });
+      const [res, summaryRes] = await Promise.all([
+        fetch('http://localhost:5000/api/products', { headers }),
+        fetch('http://localhost:5000/api/reviews/summary').catch(() => null),
+      ]);
       const data = await res.json();
       const list = Array.isArray(data) ? data : data.products || [];
       setProducts(list);
+
+      if (summaryRes && summaryRes.ok) {
+        const summaryData = await summaryRes.json().catch(() => ({}));
+        setReviewSummaries(
+          summaryData && typeof summaryData.summaries === 'object'
+            ? summaryData.summaries
+            : {}
+        );
+      }
 
       // Clean up any wishlisted product IDs that no longer exist
       const validIds = new Set(list.map((p) => p._id));
@@ -145,9 +160,9 @@ function Marketplace() {
   };
 
   const categories = [
-    { key: 'All', label: t('all'), icon: '🧺' },
-    { key: 'Vegetables', label: t('vegetables'), icon: '🥬' },
-    { key: 'Fruits', label: t('fruits'), icon: '🍎' },
+    { key: 'All', label: t('all') },
+    { key: 'Vegetables', label: t('vegetables') },
+    { key: 'Fruits', label: t('fruits') },
   ];
 
   const filteredProducts = products.filter((p) => {
@@ -177,7 +192,7 @@ function Marketplace() {
       <main className="kb-market-content">
         <section className="kb-market-banner">
           <div className="kb-hero-copy">
-            <span className="kb-hero-eyebrow">🌱 Farm-to-Home Organic Harvest</span>
+            <span className="kb-hero-eyebrow">Farm-to-Home Harvest</span>
             <h2>
               {t('welcome')}, {user.name || 'Customer'}
             </h2>
@@ -193,7 +208,6 @@ function Marketplace() {
 
           <div className="kb-market-stats">
             <div className="kb-stat-box" onClick={() => navigate('/cart')}>
-              <span className="kb-stat-icon" aria-hidden="true">🛒</span>
               <span className="kb-stat-num">{cartCount}</span>
               <span className="kb-stat-label">{t('itemsInCart')}</span>
             </div>
@@ -201,14 +215,36 @@ function Marketplace() {
               className={`kb-stat-box ${showWishlistOnly ? 'kb-stat-wishlist-active' : ''}`}
               onClick={() => setShowWishlistOnly((prev) => !prev)}
             >
-              <span className="kb-stat-icon" aria-hidden="true">♥</span>
               <span className="kb-stat-num">{wishlist.length}</span>
               <span className="kb-stat-label">
                 {showWishlistOnly ? t('showingWishlist') : t('wishlist')}
               </span>
             </div>
-            <div className="kb-stat-box" onClick={() => navigate('/my-orders')}>
-              <span className="kb-stat-icon" aria-hidden="true">🌿</span>
+            <div
+              className="kb-stat-box"
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                setShowWishlistOnly(false);
+                setCategory('All');
+                setSeasonFilter('All');
+                setSearch('');
+                document
+                  .getElementById('kb-products-section')
+                  ?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  setShowWishlistOnly(false);
+                  setCategory('All');
+                  setSeasonFilter('All');
+                  setSearch('');
+                  document
+                    .getElementById('kb-products-section')
+                    ?.scrollIntoView({ behavior: 'smooth' });
+                }
+              }}
+            >
               <span className="kb-stat-num">{products.length}</span>
               <span className="kb-stat-label">{t('freshItems')}</span>
             </div>
@@ -277,7 +313,6 @@ function Marketplace() {
                 className={`kb-pill ${category === cat.key ? 'kb-pill-active' : ''}`}
                 onClick={() => setCategory(cat.key)}
               >
-                <span className="kb-pill-icon" aria-hidden="true">{cat.icon}</span>
                 <span>{cat.label}</span>
               </button>
             ))}
@@ -312,7 +347,6 @@ function Marketplace() {
           </div>
         ) : filteredProducts.length === 0 ? (
           <div className="kb-empty-state">
-            <div className="kb-empty-icon" aria-hidden="true">🌾</div>
             <p className="kb-market-status">
               {showWishlistOnly ? t('emptyWishlist') : t('noProducts')}
             </p>
@@ -323,8 +357,15 @@ function Marketplace() {
               const activeVariant =
                 selectedVariants[product._id] || product.variants?.[0];
               const stock = activeVariant?.stock ?? 0;
-              const isOutOfStock = stock <= 0;
+              const isOutOfStock =
+                stock <= 0 ||
+                product.isAvailable === false ||
+                product.isVisible === false;
               const isWishlisted = wishlist.includes(product._id);
+              const ratingSummary = reviewSummaries[product._id] || {
+                averageRating: 0,
+                totalReviews: 0,
+              };
 
               return (
                 <div
@@ -332,7 +373,7 @@ function Marketplace() {
                   className="kb-market-card"
                 >
                   <span className="kb-fresh-badge">
-                    🌿 {translateProduct(product.season || 'All Season')}
+                    {translateProduct(product.season || 'All Season')}
                   </span>
 
                   {/* Wishlist Heart Button */}
@@ -360,7 +401,7 @@ function Marketplace() {
                         />
                       ) : (
                         <div className="kb-market-img-placeholder">
-                          <span>🌱 Fresh Produce</span>
+                          <span>No Image</span>
                         </div>
                       )}
                     </div>
@@ -369,6 +410,21 @@ function Marketplace() {
                     <p className="kb-market-category">
                       {translateProduct(product.category || 'Produce')} •{' '}
                       {translateProduct(product.season || 'All Season')}
+                    </p>
+                    <p
+                      className="kb-market-rating-row"
+                      style={{
+                        fontSize: '0.85rem',
+                        color: '#374151',
+                        margin: '0.25rem 0 0.45rem',
+                        fontWeight: 500,
+                      }}
+                    >
+                      {ratingSummary.totalReviews > 0
+                        ? `★ ${ratingSummary.averageRating} / 5 (${ratingSummary.totalReviews} ${
+                            ratingSummary.totalReviews === 1 ? 'review' : 'reviews'
+                          })`
+                        : 'No reviews yet'}
                     </p>
                     {product.description && (
                       <p className="kb-market-desc">{product.description}</p>
@@ -420,20 +476,47 @@ function Marketplace() {
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    className="kb-market-add-btn"
-                    disabled={isOutOfStock}
-                    onClick={() => handleAddToCart(product)}
-                  >
-                    {isOutOfStock ? t('outOfStock') : `+ ${t('addToCart')}`}
-                  </button>
+                  <div className="kb-card-footer-actions">
+                    <button
+                      type="button"
+                      className="kb-reviews-trigger"
+                      onClick={() =>
+                        setReviewProduct({
+                          _id: product._id,
+                          name: getProductName(product),
+                        })
+                      }
+                    >
+                      Reviews &amp; Ratings
+                    </button>
+                    <button
+                      type="button"
+                      className="kb-market-add-btn"
+                      disabled={isOutOfStock}
+                      onClick={() => handleAddToCart(product)}
+                    >
+                      {isOutOfStock ? t('outOfStock') : `+ ${t('addToCart')}`}
+                    </button>
+                  </div>
                 </div>
               );
             })}
           </section>
         )}
       </main>
+
+      {reviewProduct && (
+        <ProductReviewsModal
+          product={reviewProduct}
+          onClose={() => setReviewProduct(null)}
+          onReviewsChanged={(pid, summary) =>
+            setReviewSummaries((prev) => ({
+              ...prev,
+              [pid]: summary,
+            }))
+          }
+        />
+      )}
 
       <Footer />
     </div>

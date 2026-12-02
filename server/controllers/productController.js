@@ -1,4 +1,10 @@
+const mongoose = require('mongoose');
 const Product = require('../models/Product');
+const Category = require('../models/Category');
+const {
+  recordStockLogs,
+  syncProductAvailabilityAndAlerts,
+} = require('../utils/inventoryHelper');
 
 const getUserId = (user) => user?.id || user?._id || user?.userId;
 
@@ -17,10 +23,38 @@ const translateText = async (text, targetLang) => {
   }
 };
 
-// GET ALL PRODUCTS
+const validateVariants = (variants) => {
+  if (!Array.isArray(variants) || variants.length === 0) {
+    return 'At least one product variant is required.';
+  }
+  for (const v of variants) {
+    if (!v.unitLabel || !String(v.unitLabel).trim()) {
+      return 'Each variant must have a unit label.';
+    }
+    if (!Number.isFinite(Number(v.price)) || Number(v.price) < 0) {
+      return 'Variant price cannot be negative.';
+    }
+    if (!Number.isFinite(Number(v.stock)) || Number(v.stock) < 0) {
+      return 'Variant stock cannot be negative.';
+    }
+  }
+  return null;
+};
+
+// GET ALL VISIBLE PRODUCTS IN VISIBLE CATEGORIES (Public Marketplace)
 exports.getProducts = async (req, res) => {
   try {
-    const products = await Product.find()
+    const hiddenCategories = await Category.find({ isVisible: false }).select('name');
+    const hiddenNames = hiddenCategories.map(
+      (c) => new RegExp(`^${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')
+    );
+
+    const query = { isVisible: { $ne: false } };
+    if (hiddenNames.length > 0) {
+      query.category = { $nin: hiddenNames };
+    }
+
+    const products = await Product.find(query)
       .populate('farmerId', 'name email phone')
       .sort({ createdAt: -1 });
 
@@ -30,10 +64,25 @@ exports.getProducts = async (req, res) => {
   }
 };
 
-// GET LOGGED-IN FARMER'S PRODUCTS
+// GET PUBLICLY VISIBLE CATEGORIES
+exports.getVisibleCategories = async (req, res) => {
+  try {
+    const categories = await Category.find({ isVisible: { $ne: false } }).sort({
+      name: 1,
+    });
+    res.status(200).json(categories);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// GET LOGGED-IN FARMER'S PRODUCTS (includes hidden/unavailable products)
 exports.getFarmerProducts = async (req, res) => {
   try {
     const farmerId = getUserId(req.user);
+    if (!farmerId) {
+      return res.status(401).json({ message: 'Unauthorized: Farmer ID missing.' });
+    }
     const products = await Product.find({ farmerId }).sort({ createdAt: -1 });
     res.status(200).json(products);
   } catch (error) {
@@ -44,6 +93,9 @@ exports.getFarmerProducts = async (req, res) => {
 // GET SINGLE PRODUCT BY ID
 exports.getProductById = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid product ID.' });
+    }
     const product = await Product.findById(req.params.id).populate(
       'farmerId',
       'name email phone'
@@ -73,6 +125,19 @@ exports.createProduct = async (req, res) => {
         .json({ message: 'Name, category, and at least one variant are required.' });
     }
 
+    const variantErr = validateVariants(variants);
+    if (variantErr) {
+      return res.status(400).json({ message: variantErr });
+    }
+
+    const sanitizedVariants = variants.map((v) => ({
+      unitLabel: String(v.unitLabel).trim(),
+      price: Number(v.price),
+      stock: Math.floor(Number(v.stock) || 0),
+    }));
+
+    const totalStock = sanitizedVariants.reduce((sum, v) => sum + v.stock, 0);
+
     const [nameHi, nameGu] = await Promise.all([
       translateText(name, 'hi'),
       translateText(name, 'gu'),
@@ -86,9 +151,27 @@ exports.createProduct = async (req, res) => {
       season: season || 'All Season',
       description: description || '',
       imageUrl: imageUrl || '',
-      variants,
+      variants: sanitizedVariants,
+      isAvailable: totalStock > 0,
+      isVisible: true,
       farmerId,
     });
+
+    await recordStockLogs(
+      sanitizedVariants.map((v) => ({
+        productId: product._id,
+        farmerId,
+        productName: product.name,
+        unitLabel: v.unitLabel,
+        previousStock: 0,
+        newStock: v.stock,
+        changeAmount: v.stock,
+        reason: 'PRODUCT_CREATED',
+        note: 'Initial product listing',
+      }))
+    );
+
+    await syncProductAvailabilityAndAlerts(product);
 
     res.status(201).json(product);
   } catch (error) {
@@ -99,6 +182,9 @@ exports.createProduct = async (req, res) => {
 // UPDATE PRODUCT
 exports.updateProduct = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid product ID.' });
+    }
     const product = await Product.findById(req.params.id);
     if (!product) {
       return res.status(404).json({ message: 'Product not found.' });
@@ -112,21 +198,80 @@ exports.updateProduct = async (req, res) => {
       return res.status(403).json({ message: 'Not authorized to edit this product.' });
     }
 
+    const prevVariantStocks = {};
+    (product.variants || []).forEach((v) => {
+      prevVariantStocks[v.unitLabel] = Number(v.stock) || 0;
+    });
+
+    if (req.body.variants !== undefined) {
+      const variantErr = validateVariants(req.body.variants);
+      if (variantErr) {
+        return res.status(400).json({ message: variantErr });
+      }
+      product.variants = req.body.variants.map((v) => ({
+        unitLabel: String(v.unitLabel).trim(),
+        price: Number(v.price),
+        stock: Math.floor(Number(v.stock) || 0),
+      }));
+    }
+
     if (req.body.name && req.body.name.trim() !== product.name) {
       const [nameHi, nameGu] = await Promise.all([
         translateText(req.body.name, 'hi'),
         translateText(req.body.name, 'gu'),
       ]);
-      req.body.nameHi = nameHi;
-      req.body.nameGu = nameGu;
+      product.name = req.body.name.trim();
+      product.nameHi = nameHi;
+      product.nameGu = nameGu;
     }
 
-    const updated = await Product.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-      runValidators: true,
-    });
+    if (req.body.category !== undefined) product.category = req.body.category;
+    if (req.body.season !== undefined) product.season = req.body.season;
+    if (req.body.description !== undefined) product.description = req.body.description;
+    if (req.body.imageUrl !== undefined) product.imageUrl = req.body.imageUrl;
+    if (typeof req.body.isVisible === 'boolean') product.isVisible = req.body.isVisible;
 
-    res.status(200).json(updated);
+    const totalStock = (product.variants || []).reduce(
+      (sum, v) => sum + (Number(v.stock) || 0),
+      0
+    );
+    if (totalStock <= 0) {
+      product.isAvailable = false;
+    } else if (typeof req.body.isAvailable === 'boolean') {
+      product.isAvailable = req.body.isAvailable;
+    } else if (
+      Object.values(prevVariantStocks).reduce((a, b) => a + b, 0) === 0 &&
+      totalStock > 0
+    ) {
+      product.isAvailable = true;
+    }
+
+    await product.save();
+
+    if (req.body.variants !== undefined) {
+      const logEntries = [];
+      for (const v of product.variants) {
+        const oldVal = prevVariantStocks[v.unitLabel] ?? 0;
+        const newVal = Number(v.stock) || 0;
+        if (oldVal !== newVal) {
+          logEntries.push({
+            productId: product._id,
+            farmerId: product.farmerId,
+            productName: product.name,
+            unitLabel: v.unitLabel,
+            previousStock: oldVal,
+            newStock: newVal,
+            changeAmount: newVal - oldVal,
+            reason: 'MANUAL_UPDATE',
+            note: 'Updated via Edit Product',
+          });
+        }
+      }
+      await recordStockLogs(logEntries);
+      await syncProductAvailabilityAndAlerts(product);
+    }
+
+    res.status(200).json(product);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -135,6 +280,9 @@ exports.updateProduct = async (req, res) => {
 // DELETE PRODUCT
 exports.deleteProduct = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid product ID.' });
+    }
     const product = await Product.findById(req.params.id);
     if (!product) {
       return res.status(404).json({ message: 'Product not found.' });
