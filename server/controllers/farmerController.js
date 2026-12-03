@@ -243,26 +243,32 @@ exports.updateVariantStock = async (req, res) => {
       return res.status(400).json({ message: 'Invalid product ID.' });
     }
 
-    const { unitLabel, stock, note } = req.body;
+    const { unitLabel, variantId, stock, note } = req.body;
 
-    if (!unitLabel || !String(unitLabel).trim()) {
+    if ((!unitLabel || !String(unitLabel).trim()) && !variantId) {
       return res.status(400).json({ message: 'Variant unitLabel is required.' });
     }
 
-    const parsedStock = Number(stock);
     if (
+      typeof stock === 'boolean' ||
       stock === '' ||
       stock === null ||
       stock === undefined ||
-      !Number.isFinite(parsedStock) ||
-      parsedStock < 0
+      (typeof stock === 'string' && stock.trim() === '')
     ) {
       return res.status(400).json({
-        message: 'Stock quantity must be 0 or greater (cannot be negative).',
+        message: 'Please enter a valid stock quantity.',
       });
     }
 
-    const newStock = Math.floor(parsedStock);
+    const parsedStock = Number(stock);
+    if (!Number.isFinite(parsedStock) || !Number.isInteger(parsedStock) || parsedStock < 0) {
+      return res.status(400).json({
+        message: 'Stock quantity must be a whole number of 0 or greater.',
+      });
+    }
+
+    const newStock = parsedStock;
     const product = await Product.findById(req.params.productId);
     if (!product) {
       return res.status(404).json({ message: 'Product not found.' });
@@ -274,36 +280,68 @@ exports.updateVariantStock = async (req, res) => {
       });
     }
 
-    const variant = product.variants.find(
-      (v) => v.unitLabel === String(unitLabel).trim()
-    );
+    const trimmedUnit = typeof unitLabel === 'string' ? unitLabel.trim() : '';
+    const variant =
+      (variantId &&
+        product.variants.find((v) => String(v._id) === String(variantId))) ||
+      product.variants.find((v) => v.unitLabel === trimmedUnit) ||
+      product.variants.find(
+        (v) => v.unitLabel.trim().toLowerCase() === trimmedUnit.toLowerCase()
+      );
     if (!variant) {
       return res.status(404).json({
-        message: `Variant "${unitLabel}" not found on this product.`,
+        message: `Variant "${trimmedUnit || variantId}" not found on this product.`,
       });
     }
 
     const previousStock = Number(variant.stock) || 0;
-    variant.stock = newStock;
-
-    const totalStock = product.variants.reduce(
-      (sum, v) => sum + (Number(v.stock) || 0),
+    const totalStockAfterUpdate = product.variants.reduce(
+      (sum, v) =>
+        sum +
+        (String(v._id || v.unitLabel) === String(variant._id || variant.unitLabel)
+          ? newStock
+          : Math.max(0, Number(v.stock) || 0)),
       0
     );
-    if (totalStock <= 0) {
-      product.isAvailable = false;
+
+    let nextIsAvailable = product.isAvailable !== false;
+    if (totalStockAfterUpdate <= 0) {
+      nextIsAvailable = false;
     } else if (previousStock === 0 && newStock > 0 && product.isVisible !== false) {
-      product.isAvailable = true;
+      nextIsAvailable = true;
     }
 
-    await product.save();
+    const matchQuery = {
+      _id: product._id,
+      farmerId: product.farmerId,
+      ...(variant._id
+        ? { 'variants._id': variant._id }
+        : { 'variants.unitLabel': variant.unitLabel }),
+    };
+
+    const updatedProduct = await Product.findOneAndUpdate(
+      matchQuery,
+      {
+        $set: {
+          'variants.$.stock': newStock,
+          isAvailable: nextIsAvailable,
+        },
+      },
+      { new: true, runValidators: true }
+    );
+
+    if (!updatedProduct) {
+      return res.status(404).json({
+        message: 'Could not locate product variant to update.',
+      });
+    }
 
     if (previousStock !== newStock) {
       await recordStockLogs([
         {
-          productId: product._id,
-          farmerId,
-          productName: product.name,
+          productId: updatedProduct._id,
+          farmerId: updatedProduct.farmerId,
+          productName: updatedProduct.name,
           unitLabel: variant.unitLabel,
           previousStock,
           newStock,
@@ -314,11 +352,11 @@ exports.updateVariantStock = async (req, res) => {
       ]);
     }
 
-    await syncProductAvailabilityAndAlerts(product);
+    await syncProductAvailabilityAndAlerts(updatedProduct);
 
     res.status(200).json({
       message: 'Stock quantity updated successfully.',
-      product,
+      product: updatedProduct,
     });
   } catch (error) {
     res.status(500).json({ message: error.message });

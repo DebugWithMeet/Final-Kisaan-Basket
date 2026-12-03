@@ -85,19 +85,42 @@ function EditProduct() {
     setSaving(true);
     setMessage({ text: '', type: '' });
 
-    const formattedVariants = variants
-      .filter((v) => v.unitLabel.trim() && v.price !== '')
-      .map((v) => ({
-        unitLabel: v.unitLabel.trim(),
-        price: Number(v.price),
-        stock: Number(v.stock) || 0,
-      }));
-
-    if (formattedVariants.length === 0) {
+    const activeVariants = variants.filter((v) => v.unitLabel.trim() && v.price !== '');
+    if (activeVariants.length === 0) {
       setMessage({ text: 'Please keep at least one valid variant.', type: 'error' });
       setSaving(false);
       return;
     }
+
+    for (const v of activeVariants) {
+      const priceNum = Number(v.price);
+      const rawStock = v.stock === '' || v.stock === null || v.stock === undefined ? '' : String(v.stock).trim();
+      const stockNum = Number(rawStock);
+      if (!Number.isFinite(priceNum) || priceNum < 0) {
+        setMessage({ text: `Invalid price for ${v.unitLabel.trim()}.`, type: 'error' });
+        setSaving(false);
+        return;
+      }
+      if (
+        rawStock === '' ||
+        !Number.isFinite(stockNum) ||
+        !Number.isInteger(stockNum) ||
+        stockNum < 0
+      ) {
+        setMessage({
+          text: `Stock for ${v.unitLabel.trim()} must be a whole number of 0 or greater.`,
+          type: 'error',
+        });
+        setSaving(false);
+        return;
+      }
+    }
+
+    const formattedVariants = activeVariants.map((v) => ({
+      unitLabel: v.unitLabel.trim(),
+      price: Number(v.price),
+      stock: Number(v.stock),
+    }));
 
     try {
       const res = await fetch(`http://localhost:5000/api/products/${id}`, {

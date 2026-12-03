@@ -301,13 +301,19 @@ function FarmerDashboard() {
     }
   };
 
-  const handleUpdateVariantStock = async (productId, unitLabel) => {
+  const handleUpdateVariantStock = async (productId, unitLabel, variantId = null) => {
     const key = `${productId}__${unitLabel}`;
     const rawVal = stockDrafts[key];
-    const numericStock = Number(rawVal);
+    const trimmedVal = rawVal === undefined || rawVal === null ? '' : String(rawVal).trim();
 
-    if (!Number.isFinite(numericStock) || numericStock < 0) {
-      showToast('Stock quantity cannot be negative.', 'error');
+    if (trimmedVal === '') {
+      showToast('Please enter a valid stock quantity.', 'error');
+      return;
+    }
+
+    const numericStock = Number(trimmedVal);
+    if (!Number.isFinite(numericStock) || !Number.isInteger(numericStock) || numericStock < 0) {
+      showToast('Stock quantity must be a whole number of 0 or greater.', 'error');
       return;
     }
 
@@ -323,16 +329,23 @@ function FarmerDashboard() {
           },
           body: JSON.stringify({
             unitLabel,
-            stock: Math.floor(numericStock),
+            variantId,
+            stock: numericStock,
           }),
         }
       );
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.message || 'Failed to update stock.', 'error');
+      const data = await parseSafeJson(res);
+      if (!res.ok || !data?.product) {
+        showToast(data?.message || 'Failed to update stock.', 'error');
         return;
       }
-      showToast('Stock updated successfully.', 'success');
+
+      setMyProducts((prev) => {
+        const updatedList = prev.map((p) => (p._id === productId ? data.product : p));
+        syncDraftsFromProducts(updatedList);
+        return updatedList;
+      });
+      showToast(data.message || 'Stock updated successfully.', 'success');
       await refreshInventoryOnly();
     } catch {
       showToast('Server error while updating stock.', 'error');
@@ -1123,7 +1136,7 @@ function FarmerDashboard() {
                                   return (
                                     <div key={v.unitLabel} className="kb-inv-variant-row">
                                       <span className="kb-inv-unit">
-                                        {v.unitLabel} (₹{v.price})
+                                        {v.unitLabel} (₹{v.price}) • Stock: {qty}
                                         {isOut ? (
                                           <span className="kb-low-tag">Out of Stock</span>
                                         ) : isLow ? (
@@ -1133,6 +1146,7 @@ function FarmerDashboard() {
                                       <input
                                         type="number"
                                         min="0"
+                                        step="1"
                                         className="kb-inv-input"
                                         value={stockDrafts[draftKey] ?? v.stock}
                                         disabled={!isVerified}
@@ -1142,6 +1156,16 @@ function FarmerDashboard() {
                                             [draftKey]: e.target.value,
                                           }))
                                         }
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter' && isVerified && updatingKey !== draftKey) {
+                                            e.preventDefault();
+                                            handleUpdateVariantStock(
+                                              product._id,
+                                              v.unitLabel,
+                                              v._id
+                                            );
+                                          }
+                                        }}
                                       />
                                       <button
                                         type="button"
@@ -1150,7 +1174,8 @@ function FarmerDashboard() {
                                         onClick={() =>
                                           handleUpdateVariantStock(
                                             product._id,
-                                            v.unitLabel
+                                            v.unitLabel,
+                                            v._id
                                           )
                                         }
                                       >

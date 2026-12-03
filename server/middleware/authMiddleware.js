@@ -46,7 +46,8 @@ const requireVerifiedFarmer = async (req, res, next) => {
       return res.status(403).json({ message: 'Access denied.' });
     }
 
-    const profile = await ensureFarmProfileForFarmer(req.user.userId);
+    const farmerUserId = req.user?.userId || req.user?.id || req.user?._id;
+    const profile = await ensureFarmProfileForFarmer(farmerUserId);
     if (!profile) {
       return res.status(404).json({ message: 'Farm profile not found.' });
     }
