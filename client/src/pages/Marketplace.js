@@ -22,6 +22,7 @@ function Marketplace() {
   );
   const [showWishlistOnly, setShowWishlistOnly] = useState(false);
   const [reviewProduct, setReviewProduct] = useState(null);
+  const [detailProduct, setDetailProduct] = useState(null);
   const [reviewSummaries, setReviewSummaries] = useState({});
 
   const token = localStorage.getItem('token');
@@ -143,6 +144,13 @@ function Marketplace() {
     } else {
       cart.push({
         productId: product._id,
+        farmerId: product.farmerId?._id || product.farmerId || null,
+        farmerName:
+          product.farmDetails?.farmerName || product.farmerId?.name || '',
+        farmName:
+          product.farmDetails?.farmName || product.farmerId?.farmName || '',
+        farmAddress:
+          product.farmDetails?.farmAddress || product.farmerId?.farmAddress || '',
         name: product.name,
         unitLabel: chosen.unitLabel,
         price: chosen.price,
@@ -412,6 +420,21 @@ function Marketplace() {
                       {translateProduct(product.season || 'All Season')}
                     </p>
                     <p
+                      style={{
+                        fontSize: '0.83rem',
+                        color: '#1b5e20',
+                        margin: '0.15rem 0 0.3rem',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {product.farmDetails?.farmName ||
+                        product.farmerId?.farmName ||
+                        `${product.farmerId?.name || 'Local Farmer'}'s Farm`}
+                      {product.farmDetails?.farmAddress
+                        ? ` • ${product.farmDetails.farmAddress}`
+                        : ''}
+                    </p>
+                    <p
                       className="kb-market-rating-row"
                       style={{
                         fontSize: '0.85rem',
@@ -480,6 +503,13 @@ function Marketplace() {
                     <button
                       type="button"
                       className="kb-reviews-trigger"
+                      onClick={() => setDetailProduct(product)}
+                    >
+                      Details
+                    </button>
+                    <button
+                      type="button"
+                      className="kb-reviews-trigger"
                       onClick={() =>
                         setReviewProduct({
                           _id: product._id,
@@ -487,7 +517,7 @@ function Marketplace() {
                         })
                       }
                     >
-                      Reviews &amp; Ratings
+                      Reviews
                     </button>
                     <button
                       type="button"
@@ -504,6 +534,120 @@ function Marketplace() {
           </section>
         )}
       </main>
+
+      {detailProduct && (
+        <div
+          className="kb-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Details for ${getProductName(detailProduct)}`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDetailProduct(null);
+          }}
+        >
+          <div className="kb-modal-card">
+            <div className="kb-modal-header">
+              <div>
+                <h3>{getProductName(detailProduct)}</h3>
+                <p className="kb-modal-sub">
+                  {translateProduct(detailProduct.category || 'Produce')} •{' '}
+                  {translateProduct(detailProduct.season || 'All Season')}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="kb-modal-close"
+                onClick={() => setDetailProduct(null)}
+                aria-label="Close product details"
+              >
+                ×
+              </button>
+            </div>
+
+            {detailProduct.imageUrl && (
+              <div style={{ marginBottom: '14px' }}>
+                <img
+                  src={detailProduct.imageUrl}
+                  alt={getProductName(detailProduct)}
+                  style={{
+                    width: '100%',
+                    maxHeight: '220px',
+                    objectFit: 'cover',
+                    borderRadius: '10px',
+                  }}
+                />
+              </div>
+            )}
+
+            {detailProduct.description && (
+              <p style={{ marginBottom: '14px', color: '#374151' }}>
+                {detailProduct.description}
+              </p>
+            )}
+
+            <div className="kb-invoice-box" style={{ marginBottom: '14px' }}>
+              <h4>Supplied By (Farm &amp; Farmer)</h4>
+              <p>
+                <strong>Farm Name:</strong>{' '}
+                {detailProduct.farmDetails?.farmName ||
+                  detailProduct.farmerId?.farmName ||
+                  'Local Farm'}
+              </p>
+              <p>
+                <strong>Farmer Name:</strong>{' '}
+                {detailProduct.farmDetails?.farmerName ||
+                  detailProduct.farmerId?.name ||
+                  'Local Farmer'}
+              </p>
+              <p>
+                <strong>Farm Location:</strong>{' '}
+                {detailProduct.farmDetails?.farmAddress ||
+                  detailProduct.farmerId?.farmAddress ||
+                  'Not specified'}
+              </p>
+              {detailProduct.farmDetails?.landArea > 0 && (
+                <p>
+                  <strong>Farm Size:</strong>{' '}
+                  {detailProduct.farmDetails.landArea}{' '}
+                  {detailProduct.farmDetails.landAreaUnit || 'ACRE'}
+                </p>
+              )}
+              {detailProduct.farmDetails?.farmDescription && (
+                <p>
+                  <strong>About Farm:</strong>{' '}
+                  {detailProduct.farmDetails.farmDescription}
+                </p>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="kb-market-add-btn"
+                disabled={
+                  detailProduct.isAvailable === false ||
+                  detailProduct.isVisible === false ||
+                  ((selectedVariants[detailProduct._id] ||
+                    detailProduct.variants?.[0])?.stock ?? 0) <= 0
+                }
+                onClick={() => {
+                  handleAddToCart(detailProduct);
+                  setDetailProduct(null);
+                }}
+              >
+                + {t('addToCart')}
+              </button>
+              <button
+                type="button"
+                className="kb-btn-secondary"
+                onClick={() => setDetailProduct(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {reviewProduct && (
         <ProductReviewsModal

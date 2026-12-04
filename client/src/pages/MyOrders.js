@@ -361,7 +361,7 @@ function MyOrders() {
                         </span>
                         <div className="kb-order-item-right">
                           <strong>₹{item.price * item.quantity}</strong>
-                          {!isCancelledOrRejected && item.productId && (
+                          {normalizedStatus === 'DELIVERED' && item.productId ? (
                             <button
                               type="button"
                               className="kb-btn-link"
@@ -374,7 +374,11 @@ function MyOrders() {
                             >
                               Rate &amp; Review
                             </button>
-                          )}
+                          ) : !isCancelledOrRejected && item.productId ? (
+                            <span className="kb-muted-note" style={{ fontSize: '0.82rem' }}>
+                              Review after delivery
+                            </span>
+                          ) : null}
                         </div>
                       </div>
                     ))}

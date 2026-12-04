@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import InvoiceModal from '../components/InvoiceModal';
+import ProcurementBillModal from '../components/ProcurementBillModal';
 import NotificationCenter from '../components/NotificationCenter';
 
 function AdminDashboard() {
@@ -13,6 +14,19 @@ function AdminDashboard() {
   const [categories, setCategories] = useState([]);
   const [payments, setPayments] = useState([]);
   const [reviews, setReviews] = useState([]);
+  const [procurementBills, setProcurementBills] = useState([]);
+  const [activeBill, setActiveBill] = useState(null);
+  const [billFarmerId, setBillFarmerId] = useState('');
+  const [billOrderId, setBillOrderId] = useState('');
+  const [billItems, setBillItems] = useState([
+    { productId: '', name: '', unitLabel: '1 kg', quantity: 1, agreedRate: '' },
+  ]);
+  const [billDeductions, setBillDeductions] = useState(0);
+  const [billOtherCharges, setBillOtherCharges] = useState(0);
+  const [billPayoutStatus, setBillPayoutStatus] = useState('PENDING');
+  const [billPaymentRef, setBillPaymentRef] = useState('');
+  const [billNotes, setBillNotes] = useState('');
+  const [creatingBill, setCreatingBill] = useState(false);
   const [stats, setStats] = useState({
     totalCustomers: 0,
     totalFarmers: 0,
@@ -104,13 +118,16 @@ function AdminDashboard() {
     setLoading(true);
     setLoadError('');
     try {
-      const [res, invRes] = await Promise.all([
+      const [res, invRes, billRes] = await Promise.all([
         fetch('http://localhost:5000/api/admin/overview', {
           headers: { Authorization: `Bearer ${token}` },
         }),
         fetch('http://localhost:5000/api/invoices/admin/all', {
           headers: { Authorization: `Bearer ${token}` },
         }),
+        fetch('http://localhost:5000/api/bills/admin/all', {
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => null),
       ]);
 
       if (res.status === 401 || res.status === 403) {
@@ -183,6 +200,11 @@ function AdminDashboard() {
         const invData = await parseJsonSafe(invRes);
         setInvoices(Array.isArray(invData) ? invData : []);
       }
+
+      if (billRes && billRes.ok) {
+        const billData = await parseJsonSafe(billRes);
+        setProcurementBills(Array.isArray(billData) ? billData : []);
+      }
     } catch {
       setLoadError('Unable to reach backend server on port 5000.');
       showToast('Server error while loading admin data.', 'error');
@@ -210,6 +232,110 @@ function AdminDashboard() {
       showToast('Invoice generated successfully.', 'success');
     } catch {
       showToast('Server error while generating invoice.', 'error');
+    }
+  };
+
+  const handleBillOrderOrFarmerSelect = (nextFarmerId, nextOrderId) => {
+    setBillFarmerId(nextFarmerId);
+    setBillOrderId(nextOrderId);
+    if (nextFarmerId && nextOrderId) {
+      const ord = orders.find((o) => String(o._id) === String(nextOrderId));
+      const supplied = (ord?.items || []).filter(
+        (i) => String(i.farmerId) === String(nextFarmerId)
+      );
+      if (supplied.length > 0) {
+        setBillItems(
+          supplied.map((i) => ({
+            productId: i.productId || '',
+            name: i.name,
+            unitLabel: i.unitLabel || '',
+            quantity: i.quantity || 1,
+            agreedRate: '',
+          }))
+        );
+      }
+    }
+  };
+
+  const handleCreateProcurementBill = async (e) => {
+    e.preventDefault();
+    if (!billFarmerId) {
+      showToast('Please select a farmer.', 'error');
+      return;
+    }
+    setCreatingBill(true);
+    try {
+      const res = await fetch('http://localhost:5000/api/bills', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          farmerId: billFarmerId,
+          orderId: billOrderId || null,
+          items: billItems.map((it) => ({
+            productId: it.productId || null,
+            name: it.name,
+            unitLabel: it.unitLabel,
+            quantity: Number(it.quantity),
+            agreedRate: it.agreedRate === '' ? '' : Number(it.agreedRate),
+          })),
+          qualityDeductions: Number(billDeductions) || 0,
+          otherCharges: Number(billOtherCharges) || 0,
+          payoutStatus: billPayoutStatus,
+          paymentReference: billPaymentRef,
+          notes: billNotes,
+        }),
+      });
+      const data = await parseJsonSafe(res);
+      if (!res.ok || !data?.bill) {
+        showToast(data?.message || 'Could not create procurement bill.', 'error');
+        return;
+      }
+      setProcurementBills((prev) => [data.bill, ...prev]);
+      setActiveBill(data.bill);
+      setBillOrderId('');
+      setBillItems([
+        { productId: '', name: '', unitLabel: '1 kg', quantity: 1, agreedRate: '' },
+      ]);
+      setBillDeductions(0);
+      setBillOtherCharges(0);
+      setBillPaymentRef('');
+      setBillNotes('');
+      showToast('Procurement bill created.', 'success');
+    } catch {
+      showToast('Server error while creating procurement bill.', 'error');
+    } finally {
+      setCreatingBill(false);
+    }
+  };
+
+  const handleMarkBillPaid = async (billId) => {
+    const ref = window.prompt('Enter payout transaction reference (optional):', '') ?? '';
+    try {
+      const res = await fetch(`http://localhost:5000/api/bills/${billId}/payout`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          payoutStatus: 'PAID',
+          paymentReference: ref.trim(),
+        }),
+      });
+      const data = await parseJsonSafe(res);
+      if (!res.ok || !data?.bill) {
+        showToast(data?.message || 'Could not update payout status.', 'error');
+        return;
+      }
+      setProcurementBills((prev) =>
+        prev.map((b) => (b._id === billId ? data.bill : b))
+      );
+      showToast('Procurement bill marked as PAID.', 'success');
+    } catch {
+      showToast('Server error while updating payout.', 'error');
     }
   };
 
@@ -678,6 +804,13 @@ function AdminDashboard() {
             onClick={() => setActiveTab('invoices')}
           >
             Invoices
+          </button>
+          <button
+            type="button"
+            className={`sfl-nav-btn ${activeTab === 'bills' ? 'active' : ''}`}
+            onClick={() => setActiveTab('bills')}
+          >
+            Procurement Bills
           </button>
           <button
             type="button"
@@ -1698,6 +1831,292 @@ function AdminDashboard() {
             </div>
           )}
 
+          {/* PROCUREMENT BILLS TAB (Internal Farmer Payout Vouchers) */}
+          {activeTab === 'bills' && (
+            <div className="sfl-table-section">
+              <div className="sfl-table-header">
+                <h3>Farmer Procurement Bills ({procurementBills.length})</h3>
+              </div>
+
+              <form
+                className="sfl-card"
+                style={{ marginBottom: '22px' }}
+                onSubmit={handleCreateProcurementBill}
+              >
+                <h4 style={{ marginTop: 0 }}>Create Procurement &amp; Payout Voucher</h4>
+                <div className="kb-profile-row-2">
+                  <div className="kb-field">
+                    <label>Farmer / Supplier</label>
+                    <select
+                      value={billFarmerId}
+                      onChange={(e) =>
+                        handleBillOrderOrFarmerSelect(e.target.value, billOrderId)
+                      }
+                      required
+                    >
+                      <option value="">Select Farmer</option>
+                      {users
+                        .filter((u) => (u.role || '').toUpperCase() === 'FARMER')
+                        .map((f) => (
+                          <option key={f._id} value={f._id}>
+                            {f.name} ({f.farmName || f.email})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <div className="kb-field">
+                    <label>Related Order (Optional)</label>
+                    <select
+                      value={billOrderId}
+                      onChange={(e) =>
+                        handleBillOrderOrFarmerSelect(billFarmerId, e.target.value)
+                      }
+                    >
+                      <option value="">Direct Procurement (No Order)</option>
+                      {orders
+                        .filter(
+                          (o) =>
+                            !billFarmerId ||
+                            (o.items || []).some(
+                              (i) => String(i.farmerId) === String(billFarmerId)
+                            )
+                        )
+                        .map((o) => (
+                          <option key={o._id} value={o._id}>
+                            KB/{o._id.slice(-6).toUpperCase()} — {o.status}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </div>
+
+                {billItems.map((it, idx) => (
+                  <div
+                    key={idx}
+                    className="kb-profile-row-2"
+                    style={{ alignItems: 'end', marginBottom: '8px' }}
+                  >
+                    <div className="kb-field">
+                      <label>Supplied Product</label>
+                      <input
+                        type="text"
+                        value={it.name}
+                        onChange={(e) =>
+                          setBillItems((prev) =>
+                            prev.map((row, rIdx) =>
+                              rIdx === idx ? { ...row, name: e.target.value } : row
+                            )
+                          )
+                        }
+                        placeholder="Product name"
+                        required
+                      />
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <div className="kb-field" style={{ flex: 1 }}>
+                        <label>Unit</label>
+                        <input
+                          type="text"
+                          value={it.unitLabel}
+                          onChange={(e) =>
+                            setBillItems((prev) =>
+                              prev.map((row, rIdx) =>
+                                rIdx === idx
+                                  ? { ...row, unitLabel: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                        />
+                      </div>
+                      <div className="kb-field" style={{ flex: 1 }}>
+                        <label>Qty</label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={it.quantity}
+                          onChange={(e) =>
+                            setBillItems((prev) =>
+                              prev.map((row, rIdx) =>
+                                rIdx === idx
+                                  ? { ...row, quantity: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          required
+                        />
+                      </div>
+                      <div className="kb-field" style={{ flex: 1 }}>
+                        <label>Agreed Rate (₹)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={it.agreedRate}
+                          onChange={(e) =>
+                            setBillItems((prev) =>
+                              prev.map((row, rIdx) =>
+                                rIdx === idx
+                                  ? { ...row, agreedRate: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          placeholder="Agreed rate"
+                          required
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+
+                <div className="kb-profile-row-2">
+                  <div className="kb-field">
+                    <label>Quality Deductions (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={billDeductions}
+                      onChange={(e) => setBillDeductions(e.target.value)}
+                    />
+                  </div>
+                  <div className="kb-field">
+                    <label>Other Procurement Charges (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={billOtherCharges}
+                      onChange={(e) => setBillOtherCharges(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="kb-profile-row-2">
+                  <div className="kb-field">
+                    <label>Payout Status</label>
+                    <select
+                      value={billPayoutStatus}
+                      onChange={(e) => setBillPayoutStatus(e.target.value)}
+                    >
+                      <option value="PENDING">PENDING</option>
+                      <option value="PAID">PAID</option>
+                    </select>
+                  </div>
+                  <div className="kb-field">
+                    <label>Payment Reference (if Paid)</label>
+                    <input
+                      type="text"
+                      value={billPaymentRef}
+                      onChange={(e) => setBillPaymentRef(e.target.value)}
+                      placeholder="UTR / Bank Ref"
+                    />
+                  </div>
+                </div>
+
+                <div className="kb-field">
+                  <label>Notes (Optional)</label>
+                  <input
+                    type="text"
+                    value={billNotes}
+                    onChange={(e) => setBillNotes(e.target.value)}
+                    placeholder="Quality inspection or settlement notes"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="sfl-btn-accept"
+                  disabled={creatingBill}
+                >
+                  {creatingBill ? 'Creating...' : 'Generate Procurement Bill'}
+                </button>
+              </form>
+
+              <div className="sfl-card sfl-table-card">
+                {procurementBills.length === 0 ? (
+                  <p className="sfl-empty">No procurement bills generated yet.</p>
+                ) : (
+                  <table className="sfl-table">
+                    <thead>
+                      <tr>
+                        <th>Bill No</th>
+                        <th>Farmer &amp; Farm</th>
+                        <th>Order Ref</th>
+                        <th>Gross</th>
+                        <th>Deductions</th>
+                        <th>Net Payable</th>
+                        <th>Payout</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {procurementBills.map((bill) => (
+                        <tr key={bill._id}>
+                          <td>
+                            <strong>{bill.billNumber}</strong>
+                            <div className="sfl-sub-cell">
+                              {new Date(bill.procurementDate).toLocaleDateString('en-IN')}
+                            </div>
+                          </td>
+                          <td>
+                            <strong>{bill.farmerName}</strong>
+                            <div className="sfl-sub-cell">{bill.farmName}</div>
+                          </td>
+                          <td>{bill.orderCode || 'Direct'}</td>
+                          <td>₹{Number(bill.grossAmount || 0).toFixed(2)}</td>
+                          <td>
+                            ₹
+                            {(
+                              Number(bill.qualityDeductions || 0) +
+                              Number(bill.otherCharges || 0)
+                            ).toFixed(2)}
+                          </td>
+                          <td>
+                            <strong>₹{Number(bill.netPayableAmount || 0).toFixed(2)}</strong>
+                          </td>
+                          <td>
+                            <span
+                              className={`kb-order-badge ${
+                                bill.payoutStatus === 'PAID'
+                                  ? 'kb-status-verified'
+                                  : 'kb-status-pending'
+                              }`}
+                            >
+                              {bill.payoutStatus}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="sfl-actions">
+                              <button
+                                type="button"
+                                className="sfl-btn-accept"
+                                onClick={() => setActiveBill(bill)}
+                              >
+                                View / PDF
+                              </button>
+                              {bill.payoutStatus !== 'PAID' && (
+                                <button
+                                  type="button"
+                                  className="sfl-btn-accept"
+                                  onClick={() => handleMarkBillPaid(bill._id)}
+                                >
+                                  Mark Paid
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* NOTIFICATIONS TAB */}
           {activeTab === 'notifications' && (
             <div className="sfl-table-section">
@@ -1755,6 +2174,13 @@ function AdminDashboard() {
         <InvoiceModal
           invoice={activeInvoice}
           onClose={() => setActiveInvoice(null)}
+        />
+      )}
+
+      {activeBill && (
+        <ProcurementBillModal
+          bill={activeBill}
+          onClose={() => setActiveBill(null)}
         />
       )}
     </div>

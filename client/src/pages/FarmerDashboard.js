@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import NotificationCenter from '../components/NotificationCenter';
+import ProcurementBillModal from '../components/ProcurementBillModal';
 
 const parseSafeJson = async (res) => {
   const text = await res.text();
@@ -55,6 +56,8 @@ function FarmerDashboard() {
   const [stockDrafts, setStockDrafts] = useState({});
   const [updatingKey, setUpdatingKey] = useState('');
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [procurementBills, setProcurementBills] = useState([]);
+  const [activeBill, setActiveBill] = useState(null);
 
   const token = localStorage.getItem('token');
   const user = JSON.parse(localStorage.getItem('user') || '{}');
@@ -92,7 +95,7 @@ function FarmerDashboard() {
   const fetchDashboardData = async () => {
     setLoading(true);
     try {
-      const [prodRes, ordRes, profRes, invRes, notifRes] = await Promise.all([
+      const [prodRes, ordRes, profRes, invRes, notifRes, billRes] = await Promise.all([
         fetch('http://localhost:5000/api/products/my-products', {
           headers: { Authorization: `Bearer ${token}` },
         }),
@@ -108,6 +111,9 @@ function FarmerDashboard() {
         fetch('http://localhost:5000/api/notifications/unread-count', {
           headers: { Authorization: `Bearer ${token}` },
         }),
+        fetch('http://localhost:5000/api/bills/my-bills', {
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => null),
       ]);
 
       let loadedProducts = null;
@@ -167,6 +173,11 @@ function FarmerDashboard() {
       if (notifRes.ok) {
         const notifData = await parseSafeJson(notifRes);
         setUnreadNotifications(Number(notifData?.unreadCount) || 0);
+      }
+
+      if (billRes && billRes.ok) {
+        const billData = await parseSafeJson(billRes);
+        setProcurementBills(Array.isArray(billData) ? billData : []);
       }
     } catch (err) {
       showToast('Failed to load dashboard data.', 'error');
@@ -548,6 +559,13 @@ function FarmerDashboard() {
           >
             Notifications
             {unreadNotifications > 0 ? ` (${unreadNotifications})` : ''}
+          </button>
+          <button
+            type="button"
+            className={`sfl-nav-btn ${activeTab === 'bills' ? 'active' : ''}`}
+            onClick={() => setActiveTab('bills')}
+          >
+            Procurement Bills ({procurementBills.length})
           </button>
           <button
             type="button"
@@ -1254,6 +1272,80 @@ function FarmerDashboard() {
             </div>
           )}
 
+          {/* FARMER PROCUREMENT BILLS TAB */}
+          {activeTab === 'bills' && (
+            <div className="sfl-table-section">
+              <div className="sfl-table-header">
+                <h3>My Procurement &amp; Payout Bills ({procurementBills.length})</h3>
+              </div>
+              <div className="sfl-card sfl-table-card">
+                {procurementBills.length === 0 ? (
+                  <p className="sfl-empty">No procurement bills issued yet.</p>
+                ) : (
+                  <table className="sfl-table">
+                    <thead>
+                      <tr>
+                        <th>Bill No</th>
+                        <th>Date</th>
+                        <th>Order Ref</th>
+                        <th>Supplied Items</th>
+                        <th>Net Payable</th>
+                        <th>Payout Status</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {procurementBills.map((bill) => (
+                        <tr key={bill._id}>
+                          <td>
+                            <strong>{bill.billNumber}</strong>
+                          </td>
+                          <td>
+                            {new Date(bill.procurementDate).toLocaleDateString('en-IN')}
+                          </td>
+                          <td>{bill.orderCode || 'Direct Procurement'}</td>
+                          <td>
+                            {(bill.items || []).map((it, idx) => (
+                              <div key={idx} className="sfl-sub-cell">
+                                {it.name} ({it.unitLabel}) × {it.quantity} @ ₹
+                                {it.agreedRate}
+                              </div>
+                            ))}
+                          </td>
+                          <td>
+                            <strong>
+                              ₹{Number(bill.netPayableAmount || 0).toFixed(2)}
+                            </strong>
+                          </td>
+                          <td>
+                            <span
+                              className={`kb-order-badge ${
+                                bill.payoutStatus === 'PAID'
+                                  ? 'kb-status-verified'
+                                  : 'kb-status-pending'
+                              }`}
+                            >
+                              {bill.payoutStatus}
+                            </span>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="sfl-btn-accept"
+                              onClick={() => setActiveBill(bill)}
+                            >
+                              View / PDF
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* NOTIFICATIONS TAB */}
           {activeTab === 'notifications' && (
             <div className="sfl-table-section">
@@ -1532,6 +1624,13 @@ function FarmerDashboard() {
           )}
         </div>
       </div>
+
+      {activeBill && (
+        <ProcurementBillModal
+          bill={activeBill}
+          onClose={() => setActiveBill(null)}
+        />
+      )}
     </div>
   );
 }

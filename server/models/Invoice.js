@@ -6,6 +6,14 @@ const invoiceItemSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Product',
     },
+    farmerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    farmerName: { type: String, default: '', trim: true },
+    farmName: { type: String, default: '', trim: true },
+    farmAddress: { type: String, default: '', trim: true },
     name: { type: String, required: true, trim: true },
     unitLabel: { type: String, default: '', trim: true },
     quantity: { type: Number, required: true, min: 1 },
@@ -64,6 +72,11 @@ const invoiceSchema = new mongoose.Schema(
       min: 0,
     },
     deliveryCharges: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    discountAmount: {
       type: Number,
       default: 0,
       min: 0,

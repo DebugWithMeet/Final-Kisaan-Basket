@@ -12,6 +12,9 @@ const {
   createNotification,
   notifyAdmins,
 } = require('../utils/inAppNotificationService');
+const { buildFarmMapForFarmers } = require('../utils/farmInfoHelper');
+
+const getUserId = (user) => user?.userId || user?.id || user?._id;
 
 // Helper: Restore stock for cancelled/rejected orders and record stock logs + alerts
 const restoreOrderStock = async (order, reasonCode, note) => {
@@ -157,6 +160,19 @@ const placeOrder = async (req, res) => {
 
       completedDeductions.push(d);
     }
+
+    // 2b. Snapshot farm & farmer details on each ordered item
+    const farmMap = await buildFarmMapForFarmers(
+      orderItems.map((i) => i.farmerId)
+    );
+    orderItems.forEach((item) => {
+      const farm = farmMap.get(String(item.farmerId));
+      if (farm) {
+        item.farmerName = farm.farmerName;
+        item.farmName = farm.farmName;
+        item.farmAddress = farm.farmAddress;
+      }
+    });
 
     // 3. Create the order
     const normalizedMethod = (paymentMethod || 'COD').toUpperCase();
@@ -356,6 +372,36 @@ const updateOrderStatus = async (req, res) => {
       dedupeKey: `order_status:${order._id}:${status}`,
     });
 
+    if (isNowCancelled && !wasCancelled) {
+      const actorId = String(getUserId(req.user) || '');
+      const farmerItemsMap = new Map();
+      for (const item of order.items || []) {
+        let fId = item.farmerId ? String(item.farmerId) : '';
+        if (!fId && item.productId) {
+          const prod = await Product.findById(item.productId).select('farmerId').lean();
+          fId = prod?.farmerId ? String(prod.farmerId) : '';
+        }
+        if (!fId || fId === actorId) continue;
+        if (!farmerItemsMap.has(fId)) farmerItemsMap.set(fId, []);
+        farmerItemsMap
+          .get(fId)
+          .push(`${item.name}${item.unitLabel ? ` (${item.unitLabel})` : ''} × ${item.quantity}`);
+      }
+
+      for (const [fId, itemLabels] of farmerItemsMap.entries()) {
+        await createNotification({
+          userId: fId,
+          role: 'FARMER',
+          type: 'ORDER_STATUS_UPDATED',
+          title: `Order ${status} (${statusOrderCode})`,
+          message: `Order ${statusOrderCode} for ${itemLabels.join(', ')} was ${status.toLowerCase()}.`,
+          relatedEntityType: 'ORDER',
+          relatedEntityId: order._id,
+          dedupeKey: `order_${status.toLowerCase()}:${fId}:${order._id}`,
+        });
+      }
+    }
+
     res.status(200).json({ message: `Order updated to ${status}`, order });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -376,7 +422,8 @@ const cancelCustomerOrder = async (req, res) => {
       return res.status(404).json({ message: 'Order not found.' });
     }
 
-    if (String(order.customerId) !== String(req.user.userId)) {
+    const customerId = getUserId(req.user);
+    if (String(order.customerId) !== String(customerId)) {
       return res.status(403).json({ message: 'Not authorized to cancel this order.' });
     }
 
@@ -426,16 +473,27 @@ const cancelCustomerOrder = async (req, res) => {
       dedupeKey: `order_status:${order._id}:CANCELLED`,
     });
 
-    const cancelFarmerIds = [
-      ...new Set((order.items || []).map((i) => String(i.farmerId)).filter(Boolean)),
-    ];
-    for (const fId of cancelFarmerIds) {
+    const farmerItemsMap = new Map();
+    for (const item of order.items || []) {
+      let fId = item.farmerId ? String(item.farmerId) : '';
+      if (!fId && item.productId) {
+        const prod = await Product.findById(item.productId).select('farmerId').lean();
+        fId = prod?.farmerId ? String(prod.farmerId) : '';
+      }
+      if (!fId) continue;
+      if (!farmerItemsMap.has(fId)) farmerItemsMap.set(fId, []);
+      farmerItemsMap
+        .get(fId)
+        .push(`${item.name}${item.unitLabel ? ` (${item.unitLabel})` : ''} × ${item.quantity}`);
+    }
+
+    for (const [fId, itemLabels] of farmerItemsMap.entries()) {
       await createNotification({
         userId: fId,
         role: 'FARMER',
         type: 'ORDER_STATUS_UPDATED',
         title: `Order Cancelled by Customer (${cancelOrderCode})`,
-        message: `Customer cancelled order ${cancelOrderCode}. Reason: ${order.cancellationReason}`,
+        message: `Customer cancelled order ${cancelOrderCode} (${itemLabels.join(', ')}). Reason: ${order.cancellationReason}`,
         relatedEntityType: 'ORDER',
         relatedEntityId: order._id,
         dedupeKey: `order_cancelled:${fId}:${order._id}`,

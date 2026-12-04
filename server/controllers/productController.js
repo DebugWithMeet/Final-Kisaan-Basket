@@ -5,6 +5,7 @@ const {
   recordStockLogs,
   syncProductAvailabilityAndAlerts,
 } = require('../utils/inventoryHelper');
+const { buildFarmMapForFarmers } = require('../utils/farmInfoHelper');
 
 const getUserId = (user) => user?.id || user?._id || user?.userId;
 
@@ -55,10 +56,23 @@ exports.getProducts = async (req, res) => {
     }
 
     const products = await Product.find(query)
-      .populate('farmerId', 'name email phone')
-      .sort({ createdAt: -1 });
+      .populate('farmerId', 'name email phone farmName farmAddress')
+      .sort({ createdAt: -1 })
+      .lean();
 
-    res.status(200).json(products);
+    const farmMap = await buildFarmMapForFarmers(
+      products.map((p) => p.farmerId?._id || p.farmerId)
+    );
+
+    const enriched = products.map((p) => {
+      const fId = String(p.farmerId?._id || p.farmerId || '');
+      return {
+        ...p,
+        farmDetails: farmMap.get(fId) || null,
+      };
+    });
+
+    res.status(200).json(enriched);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -96,14 +110,18 @@ exports.getProductById = async (req, res) => {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: 'Invalid product ID.' });
     }
-    const product = await Product.findById(req.params.id).populate(
-      'farmerId',
-      'name email phone'
-    );
+    const product = await Product.findById(req.params.id)
+      .populate('farmerId', 'name email phone farmName farmAddress')
+      .lean();
     if (!product) {
       return res.status(404).json({ message: 'Product not found.' });
     }
-    res.status(200).json(product);
+    const fId = String(product.farmerId?._id || product.farmerId || '');
+    const farmMap = await buildFarmMapForFarmers([fId]);
+    res.status(200).json({
+      ...product,
+      farmDetails: farmMap.get(fId) || null,
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

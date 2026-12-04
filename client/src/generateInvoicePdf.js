@@ -36,8 +36,8 @@ export const downloadStructuredInvoicePdf = (invoice) => {
   );
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.text('INVOICE', 196, 18, { align: 'right' });
+  doc.setFontSize(14);
+  doc.text('CUSTOMER SALES INVOICE', 196, 18, { align: 'right' });
 
   // Invoice & Customer Metadata
   doc.setTextColor(31, 41, 55);
@@ -66,10 +66,13 @@ export const downloadStructuredInvoicePdf = (invoice) => {
   );
   doc.text(addrLines, 115, 70);
 
-  // Items Table
+  // Items Table (with supplying Farm & Farmer)
   const rows = (invoice.items || []).map((item, idx) => [
     idx + 1,
     item.name,
+    item.farmName
+      ? `${item.farmName}${item.farmerName ? ` (${item.farmerName})` : ''}`
+      : item.farmerName || 'Local Farm',
     item.unitLabel || '-',
     item.quantity,
     `Rs. ${Number(item.unitPrice || 0).toFixed(2)}`,
@@ -78,11 +81,11 @@ export const downloadStructuredInvoicePdf = (invoice) => {
 
   autoTable(doc, {
     startY: 94,
-    head: [['#', 'Product', 'Unit', 'Qty', 'Unit Price', 'Item Total']],
+    head: [['#', 'Product', 'Farm / Supplier', 'Unit', 'Qty', 'Rate', 'Total']],
     body: rows,
     headStyles: { fillColor: [46, 125, 50], textColor: 255, fontStyle: 'bold' },
     alternateRowStyles: { fillColor: [246, 251, 244] },
-    styles: { fontSize: 9.5, cellPadding: 4 },
+    styles: { fontSize: 9, cellPadding: 3.5 },
   });
 
   const y = doc.lastAutoTable.finalY + 12;
@@ -98,9 +101,15 @@ export const downloadStructuredInvoicePdf = (invoice) => {
     { align: 'right' }
   );
   doc.text(
-    `Applicable Taxes: Rs. ${Number(invoice.taxAmount || 0).toFixed(2)} (N/A)`,
+    `Discount: Rs. ${Number(invoice.discountAmount || 0).toFixed(2)}`,
     196,
     y + 12,
+    { align: 'right' }
+  );
+  doc.text(
+    `Applicable GST / Taxes: Rs. ${Number(invoice.taxAmount || 0).toFixed(2)} (N/A)`,
+    196,
+    y + 18,
     { align: 'right' }
   );
 
@@ -110,7 +119,7 @@ export const downloadStructuredInvoicePdf = (invoice) => {
   doc.text(
     `Final Payable Amount: Rs. ${Number(invoice.finalPayableAmount || 0).toFixed(2)}`,
     196,
-    y + 21,
+    y + 27,
     { align: 'right' }
   );
 

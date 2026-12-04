@@ -1,10 +1,13 @@
 const mongoose = require('mongoose');
 const Notification = require('../models/Notification');
 
+const getUserId = (user) => user?.userId || user?.id || user?._id;
+
 const buildScopedFilter = (user) => {
   const normalizedRole = (user?.role || '').toUpperCase();
+  const userId = getUserId(user);
   return {
-    userId: user.userId,
+    userId,
     $or: [{ role: '' }, { role: { $exists: false } }, ...(normalizedRole ? [{ role: normalizedRole }] : [])],
   };
 };
@@ -55,7 +58,7 @@ exports.markNotificationAsRead = async (req, res) => {
     const reqRole = (req.user.role || '').toUpperCase();
     const roleMatches = !notification.role || notification.role === reqRole;
 
-    if (String(notification.userId) !== String(req.user.userId) || !roleMatches) {
+    if (String(notification.userId) !== String(getUserId(req.user)) || !roleMatches) {
       return res.status(403).json({
         message: 'Not authorized to modify this notification.',
       });

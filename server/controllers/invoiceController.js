@@ -3,6 +3,7 @@ const Invoice = require('../models/Invoice');
 const Order = require('../models/Order');
 const User = require('../models/User');
 const { resolveOrderPaymentStatus } = require('../utils/paymentStatusHelper');
+const { buildFarmMapForFarmers } = require('../utils/farmInfoHelper');
 
 const buildInvoiceNumber = (order, attempt = 0) => {
   const d = new Date(order.createdAt || Date.now());
@@ -54,12 +55,22 @@ exports.generateInvoice = async (req, res) => {
       ? await User.findById(order.customerId).select('name email phone').lean()
       : null;
 
+    const farmMap = await buildFarmMapForFarmers(
+      (order.items || []).map((item) => item.farmerId)
+    );
+
     const items = (order.items || []).map((item) => {
       const qty = Math.max(1, Number(item.quantity) || 1);
       const rawPrice = Number(item.price);
       const unitPrice = Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : 0;
+      const fId = item.farmerId ? String(item.farmerId) : '';
+      const farm = fId ? farmMap.get(fId) : null;
       return {
         productId: item.productId || undefined,
+        farmerId: item.farmerId || undefined,
+        farmerName: item.farmerName || farm?.farmerName || '',
+        farmName: item.farmName || farm?.farmName || '',
+        farmAddress: item.farmAddress || farm?.farmAddress || '',
         name: (item.name || 'Produce Item').trim(),
         unitLabel: item.unitLabel || '',
         quantity: qty,
@@ -73,6 +84,7 @@ exports.generateInvoice = async (req, res) => {
     const finalPayableAmount =
       Number.isFinite(rawTotal) && rawTotal >= 0 ? rawTotal : subtotal;
     const deliveryCharges = Math.max(0, finalPayableAmount - subtotal);
+    const discountAmount = Math.max(0, subtotal - finalPayableAmount);
     const taxAmount = 0; // No tax rates configured in current business rules
 
     let invoice = null;
@@ -98,6 +110,7 @@ exports.generateInvoice = async (req, res) => {
           items,
           subtotal,
           deliveryCharges,
+          discountAmount,
           taxAmount,
           finalPayableAmount,
           paymentMethod: order.paymentMethod || 'COD',

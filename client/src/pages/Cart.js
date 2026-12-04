@@ -292,6 +292,15 @@ function Cart() {
                       <p className="kb-item-meta">
                         ₹{item.price} / {item.unitLabel}
                       </p>
+                      {(item.farmName || item.farmerName) && (
+                        <p
+                          className="kb-item-meta"
+                          style={{ fontSize: '0.82rem', color: '#2e7d32', marginTop: '2px' }}
+                        >
+                          Farm: {item.farmName || 'Local Farm'}
+                          {item.farmerName ? ` (${item.farmerName})` : ''}
+                        </p>
+                      )}
                     </div>
                   </div>
 

@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const variantSchema = new mongoose.Schema({
   unitLabel: { type: String, required: true, trim: true },
   price: { type: Number, required: true, min: 0 },
+  procurementRate: { type: Number, min: 0, default: null },
   stock: { type: Number, required: true, min: 0, default: 0 },
 });
 

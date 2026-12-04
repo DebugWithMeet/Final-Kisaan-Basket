@@ -35,6 +35,7 @@ app.use('/api/customer', require('./routes/customerRoutes'));
 app.use('/api/farmer', require('./routes/farmerRoutes'));
 app.use('/api/reviews', require('./routes/reviewRoutes'));
 app.use('/api/invoices', require('./routes/invoiceRoutes'));
+app.use('/api/bills', require('./routes/billRoutes'));
 app.use('/api/notifications', require('./routes/notificationRoutes'));
 
 app.get('/', (req, res) => {

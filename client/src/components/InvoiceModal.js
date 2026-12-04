@@ -87,6 +87,7 @@ function InvoiceModal({ invoice, onClose }) {
             <thead>
               <tr>
                 <th>Product</th>
+                <th>Supplied By (Farm)</th>
                 <th>Unit</th>
                 <th>Qty</th>
                 <th>Unit Price</th>
@@ -98,6 +99,16 @@ function InvoiceModal({ invoice, onClose }) {
                 <tr key={idx}>
                   <td>
                     <strong>{item.name}</strong>
+                  </td>
+                  <td>
+                    <strong>{item.farmName || 'Local Farm'}</strong>
+                    {(item.farmerName || item.farmAddress) && (
+                      <div className="sfl-sub-cell">
+                        {[item.farmerName, item.farmAddress]
+                          .filter(Boolean)
+                          .join(' • ')}
+                      </div>
+                    )}
                   </td>
                   <td>{item.unitLabel || '-'}</td>
                   <td>{item.quantity}</td>
@@ -120,8 +131,14 @@ function InvoiceModal({ invoice, onClose }) {
             <span>Delivery Charges</span>
             <strong>₹{Number(invoice.deliveryCharges || 0).toFixed(2)}</strong>
           </div>
+          {Number(invoice.discountAmount || 0) > 0 && (
+            <div className="kb-summary-row">
+              <span>Discount</span>
+              <strong>− ₹{Number(invoice.discountAmount).toFixed(2)}</strong>
+            </div>
+          )}
           <div className="kb-summary-row">
-            <span>Applicable Taxes</span>
+            <span>Applicable GST / Taxes</span>
             <strong>
               ₹{Number(invoice.taxAmount || 0).toFixed(2)} (Not applicable)
             </strong>

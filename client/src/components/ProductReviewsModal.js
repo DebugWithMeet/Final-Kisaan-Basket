@@ -31,12 +31,70 @@ function ProductReviewsModal({
   const [editingReviewId, setEditingReviewId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState({ text: '', type: '' });
+  const [showWriteForm, setShowWriteForm] = useState(Boolean(orderId));
+  const [eligibility, setEligibility] = useState({
+    loading: Boolean(token && role === 'CUSTOMER'),
+    eligible: false,
+    reason: '',
+    message: '',
+    eligibleOrderId: null,
+  });
 
   useEffect(() => {
     if (!product?._id) return;
     fetchReviews();
+    if (token && role === 'CUSTOMER') {
+      fetchEligibility();
+    } else {
+      setEligibility({
+        loading: false,
+        eligible: false,
+        reason: 'NOT_LOGGED_IN',
+        message: 'Please log in as a customer to submit a rating and review.',
+        eligibleOrderId: null,
+      });
+    }
     // eslint-disable-next-line
-  }, [product?._id]);
+  }, [product?._id, orderId]);
+
+  const fetchEligibility = async () => {
+    setEligibility((prev) => ({ ...prev, loading: true }));
+    try {
+      const query = orderId ? `?orderId=${encodeURIComponent(orderId)}` : '';
+      const res = await fetch(
+        `http://localhost:5000/api/reviews/eligibility/${product._id}${query}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      const data = await parseSafeJson(res);
+      if (res.ok && data) {
+        setEligibility({
+          loading: false,
+          eligible: Boolean(data.eligible),
+          reason: data.reason || '',
+          message: data.message || '',
+          eligibleOrderId: data.eligibleOrderId || null,
+        });
+      } else {
+        setEligibility({
+          loading: false,
+          eligible: false,
+          reason: 'ERROR',
+          message: data?.message || 'Unable to verify review eligibility.',
+          eligibleOrderId: null,
+        });
+      }
+    } catch {
+      setEligibility({
+        loading: false,
+        eligible: false,
+        reason: 'ERROR',
+        message: 'Unable to verify review eligibility.',
+        eligibleOrderId: null,
+      });
+    }
+  };
 
   const fetchReviews = async () => {
     setLoading(true);
@@ -89,7 +147,7 @@ function ProductReviewsModal({
         ? { rating, title: title.trim(), comment: comment.trim() }
         : {
             productId: product._id,
-            orderId: orderId || undefined,
+            orderId: orderId || eligibility.eligibleOrderId || undefined,
             rating,
             title: title.trim(),
             comment: comment.trim(),
@@ -123,6 +181,10 @@ function ProductReviewsModal({
         });
       }
       resetForm();
+      setShowWriteForm(false);
+      if (token && role === 'CUSTOMER') {
+        fetchEligibility();
+      }
       setFeedback({
         text: data.message || 'Review saved successfully.',
         type: 'success',
@@ -136,6 +198,7 @@ function ProductReviewsModal({
 
   const handleStartEdit = (rev) => {
     setEditingReviewId(rev._id);
+    setShowWriteForm(true);
     setRating(rev.rating || 5);
     setTitle(rev.title || '');
     setComment(rev.comment || '');
@@ -169,6 +232,9 @@ function ProductReviewsModal({
           averageRating: data.averageRating || 0,
           totalReviews: data.totalReviews || 0,
         });
+      }
+      if (token && role === 'CUSTOMER') {
+        fetchEligibility();
       }
       setFeedback({ text: 'Review deleted.', type: 'success' });
     } catch {
@@ -221,75 +287,96 @@ function ProductReviewsModal({
         )}
 
         {token && role === 'CUSTOMER' ? (
-          <form className="kb-review-form" onSubmit={handleSubmit}>
-            <div className="kb-review-form-head">
-              <strong>
-                {editingReviewId ? 'Edit Your Review' : 'Write a Review'}
-              </strong>
-              {editingReviewId && (
-                <button
-                  type="button"
-                  className="kb-btn-link"
-                  onClick={resetForm}
-                >
-                  Cancel Edit
-                </button>
-              )}
-            </div>
-
-            <div className="kb-rating-row">
-              <span>Rating:</span>
-              <div className="kb-star-buttons" role="group" aria-label="Select rating">
-                {[1, 2, 3, 4, 5].map((star) => (
+          eligibility.loading ? (
+            <p className="kb-muted-note">Checking review eligibility...</p>
+          ) : editingReviewId || (eligibility.eligible && showWriteForm) ? (
+            <form className="kb-review-form" onSubmit={handleSubmit}>
+              <div className="kb-review-form-head">
+                <strong>
+                  {editingReviewId ? 'Edit Your Review' : 'Write a Review'}
+                </strong>
+                {(editingReviewId || showWriteForm) && (
                   <button
-                    key={star}
                     type="button"
-                    className={`kb-star-btn ${rating >= star ? 'active' : ''}`}
-                    onClick={() => setRating(star)}
-                    aria-label={`${star} star${star > 1 ? 's' : ''}`}
+                    className="kb-btn-link"
+                    onClick={() => {
+                      resetForm();
+                      setShowWriteForm(false);
+                    }}
                   >
-                    ★
+                    {editingReviewId ? 'Cancel Edit' : 'Cancel'}
                   </button>
-                ))}
+                )}
               </div>
-              <span className="kb-rating-label">{rating} / 5</span>
-            </div>
 
-            <div className="kb-field">
-              <label>Review Title (Optional)</label>
-              <input
-                type="text"
-                maxLength={120}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., Fresh quality and timely delivery"
-              />
-            </div>
+              <div className="kb-rating-row">
+                <span>Rating:</span>
+                <div className="kb-star-buttons" role="group" aria-label="Select rating">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      className={`kb-star-btn ${rating >= star ? 'active' : ''}`}
+                      onClick={() => setRating(star)}
+                      aria-label={`${star} star${star > 1 ? 's' : ''}`}
+                    >
+                      ★
+                    </button>
+                  ))}
+                </div>
+                <span className="kb-rating-label">{rating} / 5</span>
+              </div>
 
-            <div className="kb-field">
-              <label>Review Comment</label>
-              <textarea
-                rows="3"
-                maxLength={1000}
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                placeholder="Share your experience with this produce..."
-                required
-              />
-            </div>
+              <div className="kb-field">
+                <label>Review Title (Optional)</label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g., Fresh quality and timely delivery"
+                />
+              </div>
 
-            <button
-              type="submit"
-              className="kb-submit-btn"
-              disabled={submitting}
-            >
-              {submitting
-                ? 'Saving...'
-                : editingReviewId
-                ? 'Update Review'
-                : 'Submit Review'}
-            </button>
-          </form>
+              <div className="kb-field">
+                <label>Review Comment</label>
+                <textarea
+                  rows="3"
+                  maxLength={1000}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  placeholder="Share your experience with this produce..."
+                  required
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="kb-submit-btn"
+                disabled={submitting}
+              >
+                {submitting
+                  ? 'Saving...'
+                  : editingReviewId
+                  ? 'Update Review'
+                  : 'Submit Review'}
+              </button>
+            </form>
+          ) : eligibility.eligible ? (
+            <div style={{ marginBottom: '12px' }}>
+              <button
+                type="button"
+                className="kb-submit-btn"
+                onClick={() => setShowWriteForm(true)}
+              >
+                Write a Review
+              </button>
+            </div>
+          ) : (
+            <p className="kb-muted-note">
+              {eligibility.message || 'Purchase this product to write a review.'}
+            </p>
+          )
         ) : (
           <p className="kb-muted-note">
             Please log in as a customer to submit a rating and review.

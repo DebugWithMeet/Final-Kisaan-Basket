@@ -186,37 +186,78 @@ const notifyOrderStatusUpdate = async (order, newStatus) => {
       customerPhone: customer?.phone || 'MISSING',
     });
 
-    if (!customer) return;
+    if (customer) {
+      const statusMessages = {
+        ACCEPTED: 'Your order has been accepted by the farmer and is being prepared.',
+        SHIPPED: 'Great news! Your fresh produce has been shipped and is on its way.',
+        DELIVERED: 'Your order has been delivered. Thank you for supporting local farmers!',
+        REJECTED: 'Sorry, your order was rejected by the farmer. Any stock has been restored.',
+        CANCELLED: 'Your order has been cancelled.',
+      };
 
-    const statusMessages = {
-      ACCEPTED: 'Your order has been accepted by the farmer and is being prepared.',
-      SHIPPED: 'Great news! Your fresh produce has been shipped and is on its way.',
-      DELIVERED: 'Your order has been delivered. Thank you for supporting local farmers!',
-      REJECTED: 'Sorry, your order was rejected by the farmer. Any stock has been restored.',
-      CANCELLED: 'Your order has been cancelled.',
-    };
+      const note =
+        statusMessages[newStatus] || `Your order status is now ${newStatus}.`;
 
-    const note =
-      statusMessages[newStatus] || `Your order status is now ${newStatus}.`;
+      const emailBody =
+        `Hello ${customer.name || 'Customer'},\n\n` +
+        `Update for your Kisaan Basket order ${orderCode}:\n\n` +
+        `Current Status: ${newStatus}\n` +
+        `${note}\n\n` +
+        `Total Amount: ₹${order.totalAmount}\n` +
+        `Delivery Address: ${order.shippingAddress}`;
 
-    const emailBody =
-      `Hello ${customer.name || 'Customer'},\n\n` +
-      `Update for your Kisaan Basket order ${orderCode}:\n\n` +
-      `Current Status: ${newStatus}\n` +
-      `${note}\n\n` +
-      `Total Amount: ₹${order.totalAmount}\n` +
-      `Delivery Address: ${order.shippingAddress}`;
+      await sendEmail(
+        customer.email,
+        `Order ${orderCode} is now ${newStatus} — Kisaan Basket`,
+        emailBody
+      );
 
-    await sendEmail(
-      customer.email,
-      `Order ${orderCode} is now ${newStatus} — Kisaan Basket`,
-      emailBody
-    );
+      await sendSms(
+        customer.phone,
+        `Kisaan Basket: Your order ${orderCode} status is now ${newStatus}. ${note}`
+      );
+    }
 
-    await sendSms(
-      customer.phone,
-      `Kisaan Basket: Your order ${orderCode} status is now ${newStatus}. ${note}`
-    );
+    // Also notify Farmer(s) via Email & SMS when an order is cancelled
+    if (newStatus === 'CANCELLED') {
+      const itemsByFarmer = {};
+      for (const item of order.items || []) {
+        if (!item.farmerId) continue;
+        const fId = String(item.farmerId);
+        if (!itemsByFarmer[fId]) itemsByFarmer[fId] = [];
+        itemsByFarmer[fId].push(item);
+      }
+
+      for (const [farmerId, farmerItems] of Object.entries(itemsByFarmer)) {
+        const farmer = await User.findById(farmerId).select('name email phone');
+        if (!farmer) continue;
+
+        const cancelledItemsText = farmerItems
+          .map((i) => `- ${i.name} (${i.unitLabel}) x ${i.quantity} = ₹${i.price * i.quantity}`)
+          .join('\n');
+
+        const farmerEmailBody =
+          `Hello ${farmer.name || 'Farmer'},\n\n` +
+          `Order ${orderCode} has been cancelled${
+            order.cancellationReason ? ` (Reason: ${order.cancellationReason})` : ''
+          }.\n\n` +
+          `Cancelled Items (stock restored):\n${cancelledItemsText}\n\n` +
+          `Please check your Farmer Dashboard Notifications for details.`;
+
+        await sendEmail(
+          farmer.email,
+          `Order Cancelled (${orderCode}) — Kisaan Basket`,
+          farmerEmailBody
+        );
+
+        await sendSms(
+          farmer.phone,
+          `Kisaan Basket: Order ${orderCode} was cancelled${
+            order.cancellationReason ? ` (${order.cancellationReason})` : ''
+          }. Stock has been restored.`
+        );
+      }
+    }
   } catch (err) {
     console.error('notifyOrderStatusUpdate error:', err.message);
   }
